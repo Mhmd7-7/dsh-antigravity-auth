@@ -101,6 +101,14 @@ On interactive DSH surfaces that support slash commands, `/anti` is an alias for
 | HTTP 429 / `RESOURCE_EXHAUSTED` | First upgrade to `0.1.11` or newer, which includes the prompt compatibility fix, and restart the Host (see [#47](https://github.com/suntianc/dsh-antigravity-auth/issues/47)). Refresh quota and inspect the error reason and `Retry-After`; wait as directed when the response identifies rate limiting. |
 | `protocol-drift`, unsupported video, or an unexpected model error | Private APIs may have changed. Check [Releases](https://github.com/suntianc/dsh-antigravity-auth/releases) and [Issues](https://github.com/suntianc/dsh-antigravity-auth/issues). Include plugin/DSH versions, platform, and the safe error code or HTTP status. Never attach credentials or OAuth URLs. |
 
+### Large-context 429s and DSH compaction
+
+Antigravity compacts its own sessions below the nominal context window advertised by the model catalog (Gemini 4 Neon's product documentation currently says “up to 512K tokens”, while the catalog and DSH report 1,048,576). DSH's default pressure trigger is `min(0.8 × window, window − maxTokens − 65536)`, which is about **720,896 tokens** for Neon — far above the range where Antigravity starts compacting. A prompt that large can come back as a bare `429 RESOURCE_EXHAUSTED` even when the quota display is full and nothing was sent for hours.
+
+`antigravityCompactionModelPolicies()` from this package provides a ready `dsh-compaction-basic` `modelPolicies` array: it computes a 230,000-token trigger per model from that model's advertised window, keeps a 40,000-token verbatim tail, covers both `google-antigravity` and `google` provider routes, and leaves smaller models (GPT-OSS 120B) on DSH's defaults. Install it in the `dsh-compaction-basic` row of the `standard` preset (or a preset that mounts it). With that policy, the session compacts at ~230K instead of waiting for ~720K.
+
+As a safety net, a bare 429 is surfaced as `CONTEXT_WINDOW_EXCEEDED` only when the request is already above that model's threshold and the diagnostics carry no quota, rate-limit, capacity or `Retry-After` hint. DSH's existing overflow handler (default one retry) can then compact and retry; explicit quota/rate verdicts stay `RATE_LIMIT` and are not retried through compaction.
+
 <a id="network-and-proxy"></a>
 
 ### Network and proxy setup

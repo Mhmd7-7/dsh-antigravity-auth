@@ -4,7 +4,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { mountPromptCompatibility } from './prompt-compatibility.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AttachmentStore } from '@deepseek-ai/dsh-attachment'
-import type {} from '@deepseek-ai/dsh-client-connection'
+import type { ConnectionRpcHandler } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-llm'
@@ -46,6 +46,10 @@ export function apply(ctx: Context, config: Config = {}): void {
   // blocks every account operation when the commands seam is exposed beyond
   // loopback. The account RPC keeps its own ADR-0008 static loopback guard.
   let accountMode: LoopbackRpcMode = 'enabled'
+  // The WebServer can arrive after this plugin's connection callback has
+  // already run during a cold Host start. Re-read the bind whenever the
+  // account command or RPC needs it instead of snapshotting it here.
+  let refreshAccountMode = (): LoopbackRpcMode => accountMode
   const runtime = ctx as unknown as {
     llm?: {
       listProviders?: () => readonly { id: string }[]
@@ -62,16 +66,33 @@ export function apply(ctx: Context, config: Config = {}): void {
   const contextWithProvide = ctx as Context & { provide?: (name: string, value: unknown) => () => Promise<void> | void }
   const unprovide = contextWithProvide.provide?.('antigravityAuth', service) ?? (() => {})
   ctx.inject(['connection'], (connectionCtx) => {
-    const webServer = connectionCtx.get('webServer')
-    accountMode = commandAccountMode(webServer)
-    const guard = createLoopbackRpcGuard(
-      webServer?.host,
-      (endpoint, payload, signal) => handleAntigravityAuthRpc(service, endpoint, payload, signal, adapter),
-    )
-    if (guard.mode === 'blocked') {
+    // Resolve WebServer per request. On a cold Host start this plugin can
+    // activate before WebServer is visible, and capturing undefined here
+    // would permanently disable account controls after a restart.
+    let warnedBlocked = false
+    refreshAccountMode = () => {
+      accountMode = commandAccountMode(connectionCtx.get('webServer'))
+      return accountMode
+    }
+    refreshAccountMode()
+    if (accountMode === 'blocked') {
+      warnedBlocked = true
       connectionCtx.logger.warn('antigravity-auth: account RPC is disabled because the WebServer is not loopback-bound')
     }
-    return registerAccountRoutes(connectionCtx.connection, ANTIGRAVITY_AUTH_RPC_NAMESPACE, ['status', 'models', 'usage', 'acknowledge-risk', 'login', 'cancel', 'cancel-login', 'logout', 'revoke'], guard.handler)
+    const dispatch = (endpoint: string, payload: unknown, signal: AbortSignal, peer: Parameters<ConnectionRpcHandler>[3]) => {
+      const webServer = connectionCtx.get('webServer')
+      accountMode = refreshAccountMode()
+      const guard = createLoopbackRpcGuard(
+        webServer?.host,
+        (ep, pl, sig) => handleAntigravityAuthRpc(service, ep, pl, sig, adapter),
+      )
+      if (guard.mode === 'blocked' && !warnedBlocked) {
+        warnedBlocked = true
+        connectionCtx.logger.warn('antigravity-auth: account RPC is disabled because the WebServer is not loopback-bound')
+      }
+      return guard.handler(endpoint, payload, signal, peer)
+    }
+    return registerAccountRoutes(connectionCtx.connection, ANTIGRAVITY_AUTH_RPC_NAMESPACE, ['status', 'models', 'usage', 'acknowledge-risk', 'login', 'cancel', 'cancel-login', 'logout', 'revoke'], dispatch)
   })
   mountCapabilityLifecycle({
     ctx,
@@ -96,7 +117,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     label: 'antigravity-auth: OAuth and LLM operations',
   })
   ctx.inject(['commands'], (commandCtx) => {
-    const mainCommand = createAntigravityAuthCommand(service, () => accountMode)
+    const mainCommand = createAntigravityAuthCommand(service, () => refreshAccountMode())
     commandCtx.commands.register(mainCommand)
     commandCtx.commands.register({
       ...mainCommand,
@@ -113,6 +134,7 @@ export * from './status.ts'
 export * from './project-context.ts'
 export * from './wire-identity.ts'
 export * from './llm-adapter.ts'
+export * from './context-policy.ts'
 export * from './private-transport.ts'
 export * from './replay.ts'
 export * from './quota.ts'

@@ -61,6 +61,7 @@ import { ANTIGRAVITY_WIRE_ORIGIN } from './wire-identity.ts'
 import { parseTokenUsage } from './token-usage.ts'
 import { classifyPrivateFailure, type PrivateFailureKind } from './private-failure.ts'
 import { RATE_LIMIT_MESSAGE, readRateLimitDiagnostics, rateLimitMessage } from './rate-limit-diagnostics.ts'
+import { isOversizedAntigravityRateLimit } from './context-policy.ts'
 import type { AntigravityModelCatalogState, AntigravityModelCatalogView } from './model-catalog.ts'
 
 export const ANTIGRAVITY_PROVIDER = 'google-antigravity' as const
@@ -339,6 +340,22 @@ export class AntigravityAdapter extends LlmAdapter {
         if (response.status === 429) {
           const diagnostics = await readRateLimitDiagnostics(response, signal)
           if (isAborted(signal)) throw new LlmError('The Antigravity request was cancelled', 'CANCELLED')
+          // Antigravity reports an over-budget prompt as a bare
+          // `429 RESOURCE_EXHAUSTED` instead of the canonical context-overflow
+          // wording. When the prompt is already above this model's Antigravity
+          // compaction policy and diagnostics carry no quota/rate/capacity
+          // hint, surface it as CONTEXT_WINDOW_EXCEEDED so DSH's existing
+          // compaction recovery can make one bounded reduction and retry.
+          // Nothing is resent here: explicit quota/rate verdicts and requests
+          // below the policy threshold keep the RATE_LIMIT outcome.
+          if (isOversizedAntigravityRateLimit(options.model, options, diagnostics)) {
+            throw new LlmError(
+              'Antigravity returned HTTP 429 RESOURCE_EXHAUSTED for a request above this model\'s '
+              + 'compaction threshold; treating it as a context-window overflow so compaction can recover',
+              CONTEXT_WINDOW_EXCEEDED_CODE,
+              { status: 429 },
+            )
+          }
           throw new LlmError(rateLimitMessage(diagnostics), 'RATE_LIMIT', {
             status: 429,
             ...(diagnostics.retryAfterSeconds === undefined || diagnostics.retryAfterSeconds === 0

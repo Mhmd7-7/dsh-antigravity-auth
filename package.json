@@ -61,6 +61,10 @@
       "types": "./lib/types/llm-adapter.d.ts",
       "default": "./lib/llm-adapter.js"
     },
+    "./context-policy": {
+      "types": "./lib/types/context-policy.d.ts",
+      "default": "./lib/context-policy.js"
+    },
     "./private-transport": {
       "types": "./lib/types/private-transport.d.ts",
       "default": "./lib/private-transport.js"
@@ -149,11 +153,11 @@
     "@deepseek-ai/dsh-llm": "*",
     "@deepseek-ai/dsh-session": "*",
     "@deepseek-ai/dsh-settings": "*",
+    "@deepseek-ai/dsh-system-prompt": "*",
     "@deepseek-ai/dsh-tools": "*",
     "@deepseek-ai/dsh-web": "*",
     "@deepseek-ai/schemastery": "^3.18.4",
-    "react": "^18.2.0",
-    "@deepseek-ai/dsh-system-prompt": "*"
+    "react": "^18.2.0"
   },
   "devDependencies": {
     "@cortexkit/antigravity-auth-core": "3.1.10",
@@ -173,6 +177,7 @@
     "@deepseek-ai/dsh-client-ui-settings": "0.2.1-rc.5",
     "@deepseek-ai/dsh-client-ui-slots": "0.2.1-rc.5",
     "@deepseek-ai/dsh-commands": "0.2.1-rc.5",
+    "@deepseek-ai/dsh-compaction-basic": "0.2.1-rc.5",
     "@deepseek-ai/dsh-credentials": "0.2.1-rc.5",
     "@deepseek-ai/dsh-deque": "0.2.1-rc.5",
     "@deepseek-ai/dsh-fs": "0.2.1-rc.5",
@@ -186,6 +191,7 @@
     "@deepseek-ai/dsh-settings": "0.2.1-rc.5",
     "@deepseek-ai/dsh-system-prompt": "0.2.1-rc.5",
     "@deepseek-ai/dsh-timeout": "0.2.1-rc.5",
+    "@deepseek-ai/dsh-token-meter": "0.2.1-rc.5",
     "@deepseek-ai/dsh-tools": "0.2.1-rc.5",
     "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.5",
     "@deepseek-ai/dsh-user-approval": "0.2.1-rc.5",

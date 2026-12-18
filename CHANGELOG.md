@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Add model-specific Antigravity compaction guidance: `antigravityCompactionModelPolicies()` returns `dsh-compaction-basic` `modelPolicies` for both owned provider aliases, using a 230,000-token trigger and a 40,000-token retained tail for every large-context text model (Gemini 4 Neon/Hydrogen/Carbon/Argon, Gemini 3.8 Flash, Claude 5.5). GPT-OSS 120B keeps DSH's own defaults. The trigger is computed per model from its advertised window.
+- Treat a bare HTTP 429 `RESOURCE_EXHAUSTED` as `CONTEXT_WINDOW_EXCEEDED` only when the prompt estimate is above that model's Antigravity threshold and diagnostics carry no quota, rate-limit, capacity or retry-delay hint. This lets DSH's bounded compaction recovery handle oversized requests without resending genuine quota verdicts or creating a retry loop.
+- Add regression coverage for per-model policies, the chars/4 prompt estimate (including cache-read-heavy prompts), the 429 classification boundary, and recovery after compaction.
+- Carry the DSH 0.3 account-RPC compatibility behavior in source: lazy WebServer/loopback checks and re-admission-free exact Fetch routes.
+
 ## [0.1.14] - 2026-12-02
 
 - Chat and video now report uncached input and cache reads separately, include reasoning in output, and preserve a consistent provider total. [#51](https://github.com/suntianc/dsh-antigravity-auth/issues/51)

@@ -24,7 +24,10 @@ try {
     env: { ...process.env, npm_config_ignore_scripts: 'true' },
   })
   const jsonStart = output.lastIndexOf('\n[')
-  const packed = JSON.parse(output.slice(jsonStart < 0 ? 0 : jsonStart + 1))
+  const parsedPack = JSON.parse(output.slice(jsonStart < 0 ? 0 : jsonStart + 1))
+  // npm 12 emits a single object keyed by package name; older npm versions
+  // emit the traditional one-element array. Accept both shapes.
+  const packed = Array.isArray(parsedPack) ? parsedPack : Object.values(parsedPack)
   const filename = packed?.[0]?.filename
   if (typeof filename !== 'string') throw new Error('package smoke: npm pack returned no artifact')
   // Use relative filename with cwd to avoid drive-letter colons on Windows, compatible with both bsdtar and GNU tar without --force-local

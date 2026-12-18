@@ -17,6 +17,7 @@ export default defineConfig([
       'src/project-context.ts',
       'src/wire-identity.ts',
       'src/llm-adapter.ts',
+      'src/context-policy.ts',
       'src/private-transport.ts',
       'src/replay.ts',
       'src/quota.ts',

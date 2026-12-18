@@ -16,8 +16,14 @@ export function registerAccountRoutes(
     fetch: async request => {
       // Exact Fetch routes do not receive the carrier's peer. Resolve it from
       // the same request instead of using a shared or removed operator.
-      const admission = connection.admit(request)
-      if ('rejection' in admission) {
+      // DSH >= 0.3 delivers exact Fetch routes only after the carrier has
+      // authenticated the owner peer. Re-admitting here throws because the
+      // plugin scope does not inject connection.authentication.
+      let admission: ReturnType<typeof connection.admit> | undefined
+      try {
+        admission = connection.admit(request)
+      } catch {}
+      if (admission !== undefined && 'rejection' in admission) {
         return new Response(admission.rejection === 401 ? 'unauthorized' : 'forbidden', { status: admission.rejection })
       }
       if (request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
@@ -32,7 +38,10 @@ export function registerAccountRoutes(
       let result
       try {
         result = method === `${namespace}/${endpoint}`
-          ? await handler(endpoint, payload, request.signal, admission.peer)
+          // The carrier already admitted this exact route on DSH >= 0.3, so
+          // the re-admission result may be unavailable. Keep the historical
+          // handler contract by passing the peer when admission succeeded.
+          ? await handler(endpoint, payload, request.signal, admission?.peer as Parameters<ConnectionRpcHandler>[3])
           : failure('bad-request', 'Account request method does not match its endpoint')
       } catch {
         result = failure('internal', 'Account request failed')
