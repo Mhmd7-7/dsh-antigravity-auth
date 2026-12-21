@@ -1,6 +1,18 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.15] - 2026-12-21
+
+- Upgrade `@cortexkit/antigravity-auth-core` to `3.2.14`. Requests match the audited agy 1.5.23 framing (User-Agent, Content-Length, `role: "user"` system instruction, per-conversation session id, `trajectory_source`); retired routes are refused before credentials or network; Gemini 4 Neon uses Google's documented 512K context window.
+- Add **Gemini Helium** (`antigravity-gemini-helium`; live wire routes `gemini-helium-{low,medium,high,xhigh}`) with Low / Medium / High (default) / XHigh thinking levels, Google's 512K context window and the live 262,144 output ceiling. Add the **Orchestrator (Carbon)** and **Orchestrator (Neon)** routes (`antigravity-gemini-pro-orchestrator`, `antigravity-gemini-pro-orchestrator-neon`) without a selectable effort. All are included in live catalog discovery and in the compaction policy helper.
+- Remove the Claude-only tool hardening (the extra system-instruction block, interleaved-thinking hint and `STRICT PARAMETERS` notes) to match core 3.2.12, which reproduced it as a trigger of bare HTTP 429 refusals for Claude requests that declare tools.
+- Retire Gemini 4 Argon, Gemini 3.8 Flash, GPT-OSS 120B and the legacy text image route from the catalog; the GPT-OSS live-gate family is gone while older gate records stay readable. Image tools resolve their own wire ids and also accept `antigravity-gemini-nano-banana-3`.
+- The live-gate text model is now Gemini Helium; the system prompt and web-search documentation are refreshed for the new catalog.
+
+- 升级 `@cortexkit/antigravity-auth-core` 至 `3.2.14`：请求与审计过的 agy 1.5.23 形态一致；已退役路由在任何凭据或网络访问前拒绝；Gemini 4 Neon 按 Google 文档使用 512K 上下文窗口。
+- 新增 **Gemini Helium**（`antigravity-gemini-helium`，线上路由 `gemini-helium-{low,medium,high,xhigh}`，思考档位 Low/Medium/High（默认）/XHigh，512K 上下文与 262,144 输出上限）以及 **Orchestrator (Carbon/Neon)** 路由（无可选思考档位）；两者都进入实时目录发现与压缩策略辅助函数。
+- 移除仅针对 Claude 的额外工具强化（系统指令附加块、交错思考提示与 `STRICT PARAMETERS` 描述），与 core 3.2.12 对齐；该强化已被复现为 Claude 带工具请求返回裸 429 的触发因素。
+- 退役 Gemini 4 Argon、Gemini 3.8 Flash、GPT-OSS 120B 与旧文本图片路由；GPT-OSS 实时门禁族被移除，旧门禁记录仍可读出。图片工具自行解析线上模型 ID，并新接受 `antigravity-gemini-nano-banana-3`。
+- 实时门禁文本模型改为 Gemini Helium；同步更新系统提示与联网搜索文档。
 
 - Add model-specific Antigravity compaction guidance: `antigravityCompactionModelPolicies()` returns `dsh-compaction-basic` `modelPolicies` for both owned provider aliases, using a 230,000-token trigger and a 40,000-token retained tail for every large-context text model (Gemini 4 Neon/Hydrogen/Carbon/Argon, Gemini 3.8 Flash, Claude 5.5). GPT-OSS 120B keeps DSH's own defaults. The trigger is computed per model from its advertised window.
 - Treat a bare HTTP 429 `RESOURCE_EXHAUSTED` as `CONTEXT_WINDOW_EXCEEDED` only when the prompt estimate is above that model's Antigravity threshold and diagnostics carry no quota, rate-limit, capacity or retry-delay hint. This lets DSH's bounded compaction recovery handle oversized requests without resending genuine quota verdicts or creating a retry loop.

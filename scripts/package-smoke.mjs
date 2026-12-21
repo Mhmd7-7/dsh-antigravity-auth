@@ -44,8 +44,8 @@ try {
       throw new Error(`package smoke: ${name} is not pinned to the exact development baseline`)
     }
   }
-  if (manifest.dependencies?.['@cortexkit/antigravity-auth-core'] !== '3.1.10'
-    || manifest.devDependencies?.['@cortexkit/antigravity-auth-core'] !== '3.1.10') {
+  if (manifest.dependencies?.['@cortexkit/antigravity-auth-core'] !== '3.2.14'
+    || manifest.devDependencies?.['@cortexkit/antigravity-auth-core'] !== '3.2.14') {
     throw new Error('package smoke: Antigravity core changed without a separate audit')
   }
   const changelog = await readFile(resolve(packageRoot, 'CHANGELOG.md'), 'utf8')
@@ -153,7 +153,7 @@ try {
   const liveGateSource = await readFile(resolve(packageRoot, 'lib/live-gates.js'), 'utf8')
   if (!liveGateSource.includes('live-gate-runner.js')) throw new Error('package smoke: live gate CLI cannot load its packed production runner')
   const liveGateRunnerSource = await readFile(resolve(packageRoot, 'lib/live-gate-runner.js'), 'utf8')
-  for (const marker of ['live-sha256-', 'gemini', 'claude', 'gpt-oss', 'KUMQUAT']) {
+  for (const marker of ['live-sha256-', 'gemini', 'claude', 'helium', 'KUMQUAT']) {
     if (!liveGateRunnerSource.includes(marker)) throw new Error(`package smoke: packed live gate runner lacks ${marker}`)
   }
 

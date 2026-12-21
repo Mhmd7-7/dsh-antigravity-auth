@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 
 const input: GenerateOptions = {
   provider: ANTIGRAVITY_PROVIDER,
-  model: 'antigravity-gemini-3.8-flash',
+  model: 'antigravity-gemini-4-neon',
   messages: [{ id: 'test' as never, role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] }],
 }
 function fixture(response: Response) {

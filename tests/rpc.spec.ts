@@ -119,7 +119,6 @@ describe('Antigravity login RPC', () => {
         llmFamilies: {
           gemini: { outcome: 'passed', checkedAt: '2030-01-01T00:00:00.000Z' },
           claude: { outcome: 'passed', checkedAt: '2030-01-01T00:00:00.000Z' },
-          'gpt-oss': { outcome: 'passed', checkedAt: '2030-01-01T00:00:00.000Z' },
         },
       },
     ))
@@ -261,7 +260,6 @@ describe('Antigravity login RPC', () => {
       llmFamilies: {
         gemini: { outcome: 'passed', checkedAt: '2030-01-01T00:00:00.000Z' },
         claude: { outcome: 'passed', checkedAt: '2030-01-01T00:00:00.000Z' },
-        'gpt-oss': { outcome: 'passed', checkedAt: '2030-01-01T00:00:00.000Z' },
       },
       capabilities: {
         search: { outcome: 'rate-limited', checkedAt: '2030-01-01T00:00:00.000Z' },

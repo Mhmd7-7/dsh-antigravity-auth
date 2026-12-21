@@ -34,10 +34,13 @@ it.each(['opus', 'sonnet'])('exposes Claude %s 5.5 efforts and sends the selecte
 })
 
 it.each([
-  ['gemini-4-argon-tiered', 'antigravity-gemini-4-argon'],
   ['gemini-4-carbon-tiered', 'antigravity-gemini-4-carbon'],
   ['gemini-4-hydrogen-tiered', 'antigravity-gemini-4-hydrogen'],
   ['gemini-4-neon-high', 'antigravity-gemini-4-neon'],
+  ['gemini-helium-high', 'antigravity-gemini-helium'],
+  ['gemini-helium-tiered-high', 'antigravity-gemini-helium'],
+  ['gemini-pro-orchestrator', 'antigravity-gemini-pro-orchestrator'],
+  ['gemini-pro-orchestrator-neon', 'antigravity-gemini-pro-orchestrator-neon'],
   ['claude-opus-5-5', 'antigravity-claude-opus-5-5'],
   ['claude-sonnet-5-5-high', 'antigravity-claude-sonnet-5-5'],
 ])('admits the new live modelName %s behind a provider catalog key', async (wire, model) => {
@@ -49,6 +52,8 @@ it.each([
 
 
 it.each([
+  'antigravity-gemini-4-argon', 'antigravity-gemini-3.8-flash', 'antigravity-gpt-oss-120b-medium',
+  'antigravity-gemini-3.1-flash-image',
   'antigravity-gemini-3.5-flash', 'antigravity-gemini-3.6-flash', 'antigravity-gemini-3.7-flash',
   'antigravity-gemini-3.1-pro', 'antigravity-claude-opus-4-6-thinking', 'antigravity-claude-sonnet-4-6-thinking',
 ])('rejects retired route %s before credentials or transport', async model => {

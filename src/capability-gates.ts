@@ -156,9 +156,11 @@ function parseFile(value: unknown): CapabilityGateEvidence {
 }
 
 function parseLlmFamilies(value: unknown): Readonly<Partial<Record<LlmFamilyId, CapabilityGateResult>>> {
-  if (!isRecord(value) || Object.keys(value).some(key => !LLM_FAMILY_IDS.includes(key as LlmFamilyId))) {
+  if (!isRecord(value)) {
     throw new Error('The Antigravity capability gate record is malformed')
   }
+  // Tolerate a legacy `gpt-oss` family entry from an older gate record: the
+  // model was retired, so only the current families contribute evidence.
   const output: Partial<Record<LlmFamilyId, CapabilityGateResult>> = {}
   for (const family of LLM_FAMILY_IDS) {
     if (value[family] !== undefined) output[family] = parseResult(value[family])

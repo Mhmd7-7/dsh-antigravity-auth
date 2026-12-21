@@ -5,7 +5,7 @@ import { AntigravityAdapter, ANTIGRAVITY_PROVIDER, buildAntigravityGeneratePaylo
 import type { HostCredential } from '../src/credential-coordinator.ts'
 import type { PrivateTransportRequest } from '../src/private-transport.ts'
 
-const GEMINI = 'antigravity-gemini-3.8-flash'
+const GEMINI = 'antigravity-gemini-4-neon'
 const CLAUDE = 'antigravity-claude-opus-5-5'
 const credential: HostCredential = {
   accessToken: 'offline-access', refreshToken: 'offline-refresh',
@@ -157,7 +157,7 @@ describe('Gemini historical tool call ID reuse (#33)', () => {
     expect(() => build([result('earlier-request', 'orphan')])).toThrow(expect.objectContaining({ code: 'INVALID_ARGS' }))
   })
 
-  it.each([CLAUDE, 'antigravity-gpt-oss-120b-medium'])('retains the existing cross-name reuse check for %s', model => {
+  it.each([CLAUDE, 'antigravity-claude-sonnet-5-5'])('retains the existing cross-name reuse check for %s', model => {
     expect(() => build(reusedHistory(['read', 'edit'], model), model)).toThrow(expect.objectContaining({
       code: 'INVALID_ARGS', message: 'A tool call id was reused with a different name',
     }))

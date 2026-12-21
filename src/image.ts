@@ -3,7 +3,6 @@
 import { Buffer } from 'node:buffer'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
-import { resolveModelWithTier } from '@cortexkit/antigravity-auth-core'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-settings'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -43,7 +42,25 @@ export const GENERATE_IMAGE_TOOL_NAME = 'generate_image'
 export const LIST_IMAGES_TOOL_NAME = 'list_images'
 export const ANTIGRAVITY_IMAGE_ENDPOINT = `${ANTIGRAVITY_WIRE_ORIGIN}/v1internal:generateContent` as const
 export const ANTIGRAVITY_IMAGE_MODEL = 'antigravity-gemini-3.1-flash-image'
+export const ANTIGRAVITY_NANO_BANANA_IMAGE_MODEL = 'antigravity-gemini-nano-banana-3'
 export const ANTIGRAVITY_IMAGE_SETTINGS_NAMESPACE = 'antigravity-image'
+
+/**
+ * Wire ids for the image-output routes exposed by the live Antigravity
+ * catalog (`imageGenerationModelIds`). Core 3.2 removed its image-model
+ * resolver, so image resolution is owned here.
+ */
+const IMAGE_MODEL_WIRE_IDS: Readonly<Record<string, string>> = {
+  [ANTIGRAVITY_IMAGE_MODEL]: 'gemini-3.1-flash-image',
+  'gemini-3.1-flash-image': 'gemini-3.1-flash-image',
+  [ANTIGRAVITY_NANO_BANANA_IMAGE_MODEL]: 'gemini-nano-banana-3',
+  'gemini-nano-banana-3': 'gemini-nano-banana-3',
+}
+
+/** Resolve a configured image model to its exact wire id, or undefined when it is not an image route. */
+export function resolveAntigravityImageModel(model: string): string | undefined {
+  return Object.prototype.hasOwnProperty.call(IMAGE_MODEL_WIRE_IDS, model) ? IMAGE_MODEL_WIRE_IDS[model] : undefined
+}
 
 export interface Config {
   readonly enabled: LiveValue<boolean>
@@ -283,12 +300,12 @@ function buildImagePayload(
   credential: Pick<HostCredential, 'projectId'>,
   referenceParts: readonly Record<string, unknown>[],
 ): Record<string, unknown> {
-  const resolved = resolveModelWithTier(model)
-  if (resolved.isImageModel !== true) throw new AntigravityImageError('The selected Antigravity model is not an image model', 'INVALID_ARGS')
+  const wireModel = resolveAntigravityImageModel(model)
+  if (wireModel === undefined) throw new AntigravityImageError('The selected Antigravity model is not an image model', 'INVALID_ARGS')
   const project = credential.projectId === 'inductive-dreamer-qrkws' || !credential.projectId ? undefined : credential.projectId
   return {
     ...(project === undefined ? {} : { project }),
-    model: resolved.actualModel,
+    model: wireModel,
     request: {
       contents: [{ role: 'user', parts: [{ text: prompt }, ...referenceParts] }],
       generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },

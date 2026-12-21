@@ -36,7 +36,6 @@ function projectTransport(payload: unknown): PrivateTransport {
 async function passAllLlmFamilies(gates: CapabilityGateRegistry, subject: string): Promise<void> {
   await gates.recordLlmFamily(subject, 'gemini', 'passed')
   await gates.recordLlmFamily(subject, 'claude', 'passed')
-  await gates.recordLlmFamily(subject, 'gpt-oss', 'passed')
 }
 
 function listenerFixture() {
@@ -254,8 +253,6 @@ describe('Antigravity auth service', () => {
     expect(await service.capabilityAvailable('auth-llm')).toBe(false)
     await expect(service.recordCapabilityGate('auth-llm', 'passed')).rejects.toMatchObject({ code: 'internal' })
     await service.recordLlmFamilyGate('claude', 'passed')
-    expect(await service.capabilityAvailable('auth-llm')).toBe(false)
-    await service.recordLlmFamilyGate('gpt-oss', 'passed')
     expect(await service.capabilityAvailable('auth-llm')).toBe(true)
     const aggregateWrite = vi.spyOn(gates, 'recordCapability').mockRejectedValue(new Error('aggregate writes are forbidden'))
     await expect(service.recordLlmFamilyGate('claude', 'protocol-drift')).resolves.toBeUndefined()

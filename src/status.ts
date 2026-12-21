@@ -6,7 +6,9 @@ import type { QuotaStatusView } from './quota.ts'
 
 export const ANTIGRAVITY_PLUGIN_ID = 'dsh-antigravity-auth' as const
 export const CAPABILITY_ROW_IDS = ['auth-llm', 'search', 'image', 'video'] as const
-export const LLM_FAMILY_IDS = ['gemini', 'claude', 'gpt-oss'] as const
+// GPT-OSS 120B was retired by Google (core 3.2.8); the live catalog now has
+// the Gemini and Claude families only.
+export const LLM_FAMILY_IDS = ['gemini', 'claude'] as const
 
 export type CapabilityRowId = (typeof CAPABILITY_ROW_IDS)[number]
 export type LlmFamilyId = (typeof LLM_FAMILY_IDS)[number]

@@ -27,7 +27,7 @@ describe('plugin-owned Wire Identity', () => {
   it('keeps the audited Antigravity provider identity and adds one DSH carrier', () => {
     const wire = identity()
     expect(AGY_PROVIDER_USER_AGENT).toBe(buildAntigravityHarnessUserAgent())
-    expect(AGY_PROVIDER_USER_AGENT).toContain('antigravity/cli/1.5.8')
+    expect(AGY_PROVIDER_USER_AGENT).toContain('antigravity/cli/1.5.23')
     expect(wire.headers()).toEqual({
       'User-Agent': AGY_PROVIDER_USER_AGENT,
       [DSH_ATTRIBUTION_HEADER]: DSH_USER_AGENT,
@@ -52,7 +52,7 @@ describe('plugin-owned Wire Identity', () => {
       ['Host', 'daily-cloudcode-pa.googleapis.com'],
       ['User-Agent', AGY_PROVIDER_USER_AGENT],
       [DSH_ATTRIBUTION_HEADER, DSH_USER_AGENT],
-      ['Transfer-Encoding', 'chunked'],
+      ['Content-Length', '2'],
       ['Authorization', 'Bearer access-token'],
       ['Content-Type', 'application/json'],
       ['Accept-Encoding', 'gzip'],
@@ -79,25 +79,24 @@ describe('plugin-owned Wire Identity', () => {
       'Host: daily-cloudcode-pa.googleapis.com',
       `User-Agent: ${AGY_PROVIDER_USER_AGENT}`,
       `${DSH_ATTRIBUTION_HEADER}: ${DSH_USER_AGENT}`,
-      'Transfer-Encoding: chunked',
+      'Content-Length: 2',
       'Authorization: Bearer access-token',
       'Content-Type: application/json',
       'Accept-Encoding: gzip',
       '',
-      '2',
       '{}',
-      '0',
-      '',
-      '',
     ].join('\r\n'))
   })
 
-  it('terminates an empty chunked streaming request explicitly', () => {
+  it('terminates an empty request with an explicit zero Content-Length', () => {
     const bytes = identity().serialize('https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent', {
       authorization: 'Bearer access-token',
       body: '',
     })
-    expect(new TextDecoder().decode(bytes)).toMatch(/\r\n\r\n0\r\n\r\n$/u)
+    const raw = new TextDecoder().decode(bytes)
+    expect(raw).toContain('Content-Length: 0\r\n')
+    expect(raw).toMatch(/\r\n\r\n$/u)
+    expect(raw).not.toContain('Transfer-Encoding')
   })
 
   it.each([

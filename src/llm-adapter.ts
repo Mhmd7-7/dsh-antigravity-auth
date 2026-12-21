@@ -3,18 +3,16 @@
 import { Buffer } from 'node:buffer'
 import {
   AgyRequestSessionStore,
-  CLAUDE_DESCRIPTION_PROMPT,
-  CLAUDE_TOOL_SYSTEM_INSTRUCTION,
   SKIP_THOUGHT_SIGNATURE,
   applyClaudeTransforms,
   applyGeminiTransforms,
   buildAgyAgentRequestMetadata,
   fnv1a64Signed,
-  getPublicModelDefinitions,
   getResolverAliasMap,
   orderAgyRequestPayloadInPlace,
   resolveModelWithTier,
 } from '@cortexkit/antigravity-auth-core'
+import type { OpencodeModelDefinitions } from '@cortexkit/antigravity-auth-core'
 import {
   CONTEXT_WINDOW_EXCEEDED_CODE,
   ToolCallId,
@@ -63,6 +61,11 @@ import { classifyPrivateFailure, type PrivateFailureKind } from './private-failu
 import { RATE_LIMIT_MESSAGE, readRateLimitDiagnostics, rateLimitMessage } from './rate-limit-diagnostics.ts'
 import { isOversizedAntigravityRateLimit } from './context-policy.ts'
 import type { AntigravityModelCatalogState, AntigravityModelCatalogView } from './model-catalog.ts'
+import {
+  ANTIGRAVITY_ORCHESTRATOR_MODEL_ID,
+  ANTIGRAVITY_ORCHESTRATOR_NEON_MODEL_ID,
+  getAntigravityModelDefinitions,
+} from './model-definitions.ts'
 
 export const ANTIGRAVITY_PROVIDER = 'google-antigravity' as const
 export const ANTIGRAVITY_STREAM_ENDPOINT = `${ANTIGRAVITY_WIRE_ORIGIN}/v1internal:streamGenerateContent?alt=sse` as const
@@ -70,7 +73,7 @@ export const ANTIGRAVITY_GENERATE_ENDPOINT = `${ANTIGRAVITY_WIRE_ORIGIN}/v1inter
 export const ANTIGRAVITY_AVAILABLE_MODELS_ENDPOINT = `${ANTIGRAVITY_WIRE_ORIGIN}/v1internal:fetchAvailableModels` as const
 export const ANTIGRAVITY_LLM_ROUTE = ANTIGRAVITY_PROVIDER
 const MODEL_CATALOG_TTL_MS = 30_000
-const MAX_MODEL_CATALOG_BYTES = 256 * 1024
+const MAX_MODEL_CATALOG_BYTES = 1024 * 1024
 const MAX_PROVIDER_ERROR_BYTES = 64 * 1024
 const MAX_PROVIDER_ERROR_FRAME_BYTES = 16 * 1024
 const MAX_PROVIDER_ERROR_JSON_DEPTH = 8
@@ -81,30 +84,32 @@ const MAX_CAPACITY_RETRIES = 2
 const CAPACITY_RETRY_BASE_DELAY_MS = 1500
 const CAPACITY_RETRY_MAX_DELAY_MS = 8000
 
-// Gemini 4 routes name their effort tier in the wire model, so the local surface
-// only needs the family, its tiers, and the captured output ceiling. The core
-// registry owns everything else (placeholders, quota pools, retirement).
-type Gemini4Family = 'argon' | 'carbon' | 'hydrogen' | 'neon'
-const GEMINI4_MODEL_REGEX = /^(?:antigravity-)?gemini-4-(argon|carbon|hydrogen|neon)(?:-(?:low|medium|high|xhigh))?$/iu
+// Tiered Gemini routes name their effort tier in the wire model, so the local
+// surface only needs the family, its tiers, and the captured output ceiling.
+// The core registry owns everything else (placeholders, quota pools, retirement).
+// Gemini Helium (2026-12-18) joins the same `-<tier>` wire vocabulary.
+type TieredGeminiFamily = 'carbon' | 'hydrogen' | 'neon' | 'helium'
+const TIERED_GEMINI_MODEL_REGEX = /^(?:antigravity-)?(?:gemini-4-(carbon|hydrogen|neon)|gemini-helium)(?:-(?:low|medium|high|xhigh))?$/iu
 const CLAUDE55_MODEL_REGEX = /^(?:antigravity-)?claude-(opus|sonnet)-5-5(?:-(?:low|medium|high))?$/iu
 const CLAUDE55_FAMILY_ONLY_REGEX = /^(?:antigravity-)?claude-(?:opus|sonnet)-5-5$/iu
-const GEMINI4_FAMILY_ONLY_REGEX = /^(?:antigravity-)?gemini-4-(?:argon|carbon|hydrogen|neon)$/iu
+const TIERED_GEMINI_FAMILY_ONLY_REGEX = /^(?:antigravity-)?(?:gemini-4-(?:carbon|hydrogen|neon)|gemini-helium)$/iu
 // The live catalog may name a family directly or through a suffix such as
 // `-tiered`, so discovery matches the family prefix and expands its tiers.
-const GEMINI4_LIVE_REGEX = /^(?:antigravity-)?gemini-4-(argon|carbon|hydrogen|neon)(?:-|$)/iu
-const GEMINI4_TIERS: Record<Gemini4Family, readonly string[]> = {
-  argon: ['low', 'medium', 'high'],
+const TIERED_GEMINI_LIVE_REGEX = /^(?:antigravity-)?(?:gemini-4-(carbon|hydrogen|neon)|gemini-helium)(?:-|$)/iu
+const TIERED_GEMINI_TIERS: Record<TieredGeminiFamily, readonly string[]> = {
   carbon: ['low', 'medium', 'high'],
   hydrogen: ['low', 'medium', 'high', 'xhigh'],
   neon: ['low', 'medium', 'high', 'xhigh'],
+  helium: ['low', 'medium', 'high', 'xhigh'],
 }
-const GEMINI4_DEFAULT_TIER: Record<Gemini4Family, string> = { argon: 'medium', carbon: 'medium', hydrogen: 'high', neon: 'high' }
-const GEMINI4_EFFORT_NAMES: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh' }
-const GEMINI4_OUTPUT_TOKENS: Record<Gemini4Family, number> = { argon: 65536, carbon: 262144, hydrogen: 262144, neon: 262144 }
+const TIERED_GEMINI_DEFAULT_TIER: Record<TieredGeminiFamily, string> = { carbon: 'medium', hydrogen: 'high', neon: 'high', helium: 'high' }
+const TIERED_GEMINI_EFFORT_NAMES: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh' }
+const TIERED_GEMINI_OUTPUT_TOKENS: Record<TieredGeminiFamily, number> = { carbon: 262144, hydrogen: 262144, neon: 262144, helium: 262144 }
 
-function gemini4Family(model: string): Gemini4Family | undefined {
-  const match = GEMINI4_MODEL_REGEX.exec(model)
-  return match === null ? undefined : match[1]?.toLowerCase() as Gemini4Family
+function tieredGeminiFamily(model: string): TieredGeminiFamily | undefined {
+  const match = TIERED_GEMINI_MODEL_REGEX.exec(model)
+  if (match === null) return undefined
+  return (match[1]?.toLowerCase() ?? 'helium') as TieredGeminiFamily
 }
 
 /**
@@ -115,8 +120,8 @@ function gemini4Family(model: string): Gemini4Family | undefined {
  */
 function acceptedReasoningEffort(model: string, effort: string | undefined): string | undefined {
   if (effort === undefined) return undefined
-  const family = gemini4Family(model)
-  if (family !== undefined) return GEMINI4_TIERS[family].includes(effort) ? effort : undefined
+  const family = tieredGeminiFamily(model)
+  if (family !== undefined) return TIERED_GEMINI_TIERS[family].includes(effort) ? effort : undefined
   if (CLAUDE55_MODEL_REGEX.test(model)) return ['low', 'medium', 'high'].includes(effort) ? effort : undefined
   return effort === 'xhigh' ? undefined : effort
 }
@@ -180,7 +185,7 @@ export class AntigravityAdapter extends LlmAdapter {
   private readonly options: Required<Pick<AntigravityAdapterOptions, 'idleTimeoutMs' | 'totalTimeoutMs' | 'maxResponseBytes' | 'maxFrameBytes'>> & {
     readonly responseHeaderTimeoutMs: number
   }
-  private readonly definitions = getPublicModelDefinitions()
+  private readonly definitions = getAntigravityModelDefinitions()
   private catalogProjectId: string | undefined
   private catalogExpiresAt = 0
   private catalogModelIds = new Set<string>()
@@ -637,18 +642,23 @@ function cleanModelDisplayName(name: string): string {
 
 function getModelReasoningEfforts(modelId: string): { efforts: readonly { id: ReturnType<typeof ReasoningEffortId>; name: string }[]; defaultEffort: ReturnType<typeof ReasoningEffortId> } | undefined {
   const lower = modelId.toLowerCase()
-  // Every Gemini 4 family carries its effort in the wire route
-  // (`gemini-4-<family>-<tier>`) rather than in a thinking budget.
-  const family = gemini4Family(lower)
+  // Orchestrator routes pair a planner and an executor server-side and expose
+  // no selectable effort (the live `groupedModels` list omits them; `/effort`
+  // does not apply to Orchestrator in the Antigravity CLI).
+  if (lower.includes('orchestrator')) return undefined
+  // Every tiered Gemini family carries its effort in the wire route
+  // (`gemini-4-<family>-<tier>` / `gemini-helium-<tier>`) rather than in a
+  // numeric thinking budget.
+  const family = tieredGeminiFamily(lower)
   if (family !== undefined) {
     return {
-      efforts: GEMINI4_TIERS[family].map(tier => ({ id: ReasoningEffortId(tier), name: GEMINI4_EFFORT_NAMES[tier] ?? tier })),
-      defaultEffort: ReasoningEffortId(GEMINI4_DEFAULT_TIER[family]),
+      efforts: TIERED_GEMINI_TIERS[family].map(tier => ({ id: ReasoningEffortId(tier), name: TIERED_GEMINI_EFFORT_NAMES[tier] ?? tier })),
+      defaultEffort: ReasoningEffortId(TIERED_GEMINI_DEFAULT_TIER[family]),
     }
   }
   if (CLAUDE55_MODEL_REGEX.test(lower)) {
     return {
-      efforts: ['low', 'medium', 'high'].map(tier => ({ id: ReasoningEffortId(tier), name: GEMINI4_EFFORT_NAMES[tier] ?? tier })),
+      efforts: ['low', 'medium', 'high'].map(tier => ({ id: ReasoningEffortId(tier), name: TIERED_GEMINI_EFFORT_NAMES[tier] ?? tier })),
       defaultEffort: ReasoningEffortId('low'),
     }
   }
@@ -675,7 +685,7 @@ function getModelReasoningEfforts(modelId: string): { efforts: readonly { id: Re
 }
 
 function createCatalogView(
-  definitions: ReturnType<typeof getPublicModelDefinitions>,
+  definitions: OpencodeModelDefinitions,
   state: AntigravityModelCatalogState,
   available?: ReadonlySet<string>,
   checkedAt?: string,
@@ -716,11 +726,12 @@ function addLiveModelIds(live: Set<string>, id: string, aliases: Readonly<Record
     live.add('gemini-3.8-flash-low')
     live.add('gemini-3.8-flash-high')
   }
-  const liveMatch = GEMINI4_LIVE_REGEX.exec(cleanId)
-  const liveFamily = liveMatch === null ? undefined : liveMatch[1]?.toLowerCase() as Gemini4Family
+  const liveMatch = TIERED_GEMINI_LIVE_REGEX.exec(cleanId)
+  const liveFamily = liveMatch === null ? undefined : (liveMatch[1]?.toLowerCase() ?? 'helium') as TieredGeminiFamily
   if (liveFamily !== undefined) {
-    live.add(`gemini-4-${liveFamily}`)
-    for (const tier of GEMINI4_TIERS[liveFamily]) live.add(`gemini-4-${liveFamily}-${tier}`)
+    const liveBase = liveFamily === 'helium' ? 'gemini-helium' : `gemini-4-${liveFamily}`
+    live.add(liveBase)
+    for (const tier of TIERED_GEMINI_TIERS[liveFamily]) live.add(`${liveBase}-${tier}`)
   }
   const claude = CLAUDE55_MODEL_REGEX.exec(cleanId)
   if (claude !== null) {
@@ -730,7 +741,7 @@ function addLiveModelIds(live: Set<string>, id: string, aliases: Readonly<Record
 
 function parseLiveModelIds(
   value: unknown,
-  definitions: ReturnType<typeof getPublicModelDefinitions>,
+  definitions: OpencodeModelDefinitions,
 ): Set<string> {
   const root = isRecord(value) && isRecord(value.response) ? value.response : value
   if (!isRecord(root) || !isRecord(root.models)) throw new LlmError('The Antigravity live model catalog did not match the audited schema', 'PROTOCOL_DRIFT')
@@ -938,11 +949,10 @@ function buildPayloadFromContents(
 ): Record<string, unknown> {
   const wireModel = resolveWireModel(options.model, options.reasoningEffort)
   const usesCapturedGemini38ThinkingBudget = /^gemini-3\.8-flash-(?:low|medium|high)$/u.test(wireModel)
-  // Gemini 4 routes already name their tier, so the request must not also carry
-  // an explicit thinking level or budget; the wire model is the setting. Argon
-  // caps its output lower than the other families, so the ceiling follows
-  // the resolved family rather than a single constant.
-  const wireFamily = gemini4Family(wireModel)
+  // Tiered Gemini routes already name their tier, so the request must not also
+  // carry an explicit thinking level or budget; the wire model is the setting.
+  // The ceiling follows the resolved family rather than a single constant.
+  const wireFamily = tieredGeminiFamily(wireModel)
   const requestContents = groupClaudeFunctionResponses(contents, options.model)
   const request: Record<string, unknown> = { contents: requestContents }
   // V3 AgentLoop stores instructions in system messages. One-shot callers may
@@ -953,11 +963,14 @@ function buildPayloadFromContents(
       ? message.content.flatMap(block => block.type === 'text' && block.text.trim() ? [{ text: block.text }] : [])
       : []),
   ]
-  if (systemParts.length > 0) request.systemInstruction = { parts: systemParts }
+  // Match the audited agy 1.5.23 request shape (core 3.2.10): the system
+  // instruction carries `role: "user"` like the CLI's own requests do.
+  if (systemParts.length > 0) request.systemInstruction = { role: 'user', parts: systemParts }
   const generationConfig: Record<string, unknown> = {}
   if (options.maxTokens !== undefined) generationConfig.maxOutputTokens = boundedInteger(options.maxTokens, 1, 1_000_000, 'maxTokens')
   else if (usesCapturedGemini38ThinkingBudget) generationConfig.maxOutputTokens = 65536
-  else if (wireFamily !== undefined) generationConfig.maxOutputTokens = GEMINI4_OUTPUT_TOKENS[wireFamily]
+  else if (wireFamily !== undefined) generationConfig.maxOutputTokens = TIERED_GEMINI_OUTPUT_TOKENS[wireFamily]
+  else if (isOrchestratorModel(wireModel)) generationConfig.maxOutputTokens = 262144
   if (options.temperature !== undefined) generationConfig.temperature = boundedNumber(options.temperature, -100, 100, 'temperature')
   if (options.stop !== undefined) generationConfig.stopSequences = options.stop.slice(0, 16).map(item => item.slice(0, 256))
   if (options.reasoningEffort !== undefined && wireFamily === undefined) generationConfig.thinkingConfig = { thinkingLevel: String(options.reasoningEffort) }
@@ -970,7 +983,6 @@ function buildPayloadFromContents(
   const requestedEffort = acceptedReasoningEffort(options.model, normalizeReasoningEffort(options.reasoningEffort))
   const thinkingLevel = requestedEffort ?? resolved.thinkingLevel
   if (wireModel.toLowerCase().includes('claude')) {
-    applyClaudeToolHardening(request)
     applyClaudeTransforms(request, {
       model: wireModel,
       ...(resolved.thinkingBudget === undefined ? {} : { tierThinkingBudget: resolved.thinkingBudget }),
@@ -994,76 +1006,6 @@ function buildPayloadFromContents(
   }
   const project = credential.projectId === 'inductive-dreamer-qrkws' || !credential.projectId ? undefined : credential.projectId
   return { ...(project === undefined ? {} : { project }), model: wireModel, request }
-}
-
-function applyClaudeToolHardening(request: Record<string, unknown>): void {
-  if (!Array.isArray(request.tools) || request.tools.length === 0) return
-  request.tools = request.tools.map(tool => {
-    if (!isRecord(tool) || !Array.isArray(tool.functionDeclarations)) return tool
-    return {
-      ...tool,
-      functionDeclarations: tool.functionDeclarations.map(declaration => hardenClaudeToolDeclaration(declaration)),
-    }
-  })
-  const instructionPart = { text: CLAUDE_TOOL_SYSTEM_INSTRUCTION }
-  const existing = request.systemInstruction
-  if (isRecord(existing) && Array.isArray(existing.parts)) {
-    if (existing.parts.some(part => isRecord(part) && typeof part.text === 'string' && part.text.includes('CRITICAL TOOL USAGE INSTRUCTIONS'))) return
-    request.systemInstruction = { ...existing, parts: [...existing.parts, instructionPart] }
-  } else if (typeof existing === 'string') {
-    request.systemInstruction = { role: 'user', parts: [{ text: existing }, instructionPart] }
-  } else {
-    request.systemInstruction = { role: 'user', parts: [instructionPart] }
-  }
-}
-
-function hardenClaudeToolDeclaration(value: unknown): unknown {
-  if (!isRecord(value)) return value
-  const description = typeof value.description === 'string' ? value.description : ''
-  if (description.includes('STRICT PARAMETERS:')) return value
-  const schema = isRecord(value.parameters) ? value.parameters : undefined
-  const properties = schema !== undefined && isRecord(schema.properties) ? schema.properties : undefined
-  if (properties === undefined || Object.keys(properties).length === 0) return value
-  const required = new Set(Array.isArray(schema?.required) ? schema.required.filter(item => typeof item === 'string') : [])
-  const parameters = Object.entries(properties).map(([name, property]) => {
-    const requiredHint = required.has(name) ? ', REQUIRED' : ''
-    return `${name} (${claudeToolTypeHint(property)}${requiredHint})`
-  })
-  return {
-    ...value,
-    description: description + CLAUDE_DESCRIPTION_PROMPT.replace('{params}', parameters.join(', ')),
-  }
-}
-
-function claudeToolTypeHint(value: unknown): string {
-  if (!isRecord(value)) return 'unknown'
-  if (Array.isArray(value.enum)) {
-    return value.enum.length <= 5
-      ? `string ENUM[${value.enum.map(item => JSON.stringify(item)).join(', ')}]`
-      : `string ENUM[${value.enum.length} options]`
-  }
-  const type = typeof value.type === 'string' ? value.type : 'unknown'
-  if (type === 'array') {
-    if (!isRecord(value.items)) return 'ARRAY'
-    const itemType = typeof value.items.type === 'string' ? value.items.type : 'unknown'
-    if (itemType !== 'object') return `ARRAY_OF_${itemType.toUpperCase()}`
-    if (!isRecord(value.items.properties)) return 'ARRAY_OF_OBJECTS'
-    const nestedRequired = new Set(Array.isArray(value.items.required) ? value.items.required.filter(item => typeof item === 'string') : [])
-    const nested = Object.entries(value.items.properties).map(([name, property]) => {
-      const nestedType = isRecord(property) && typeof property.type === 'string' ? property.type : 'unknown'
-      return `${name}: ${nestedType}${nestedRequired.has(name) ? ' REQUIRED' : ''}`
-    })
-    return `ARRAY_OF_OBJECTS[${nested.join(', ')}]`
-  }
-  if (type === 'object' && isRecord(value.properties)) {
-    const nestedRequired = new Set(Array.isArray(value.required) ? value.required.filter(item => typeof item === 'string') : [])
-    const nested = Object.entries(value.properties).map(([name, property]) => {
-      const nestedType = isRecord(property) && typeof property.type === 'string' ? property.type : 'unknown'
-      return `${name}: ${nestedType}${nestedRequired.has(name) ? ' REQUIRED' : ''}`
-    })
-    return `object{${nested.join(', ')}}`
-  }
-  return type
 }
 
 function findMessageReasoningSignature(
@@ -1231,20 +1173,31 @@ function resolveWireModel(model: string, reasoningEffort?: GenerateOptions['reas
     return 'gemini-3-flash'
   }
   const effort = acceptedReasoningEffort(model, normalizeReasoningEffort(reasoningEffort))
-  // Gemini 4 families encode the tier in the route itself, the same way the
-  // captured Gemini 3.8 routes do, so the requested effort becomes a suffix.
-  const usesTierSuffix = GEMINI4_FAMILY_ONLY_REGEX.test(model)
+  // Tiered Gemini families encode the tier in the route itself, the same way
+  // the captured Gemini 3.8 routes do, so the requested effort becomes a
+  // suffix. Core owns the Gemini 4/Claude defaults; Helium is plugin-owned and
+  // must default to its documented `high` tier when no effort is requested.
+  const tieredFamily = tieredGeminiFamily(model)
+  const usesTierSuffix = TIERED_GEMINI_FAMILY_ONLY_REGEX.test(model)
     || CLAUDE55_FAMILY_ONLY_REGEX.test(model)
     || model === 'antigravity-gemini-3.8-flash'
     || model === 'gemini-3.8-flash'
-  const routeModel = effort !== undefined && usesTierSuffix
-    ? `${model}-${effort}`
-    : model
+  let routeModel = effort !== undefined && usesTierSuffix ? `${model}-${effort}` : model
+  if (effort === undefined && tieredFamily === 'helium' && TIERED_GEMINI_FAMILY_ONLY_REGEX.test(model)) {
+    routeModel = `${model}-${TIERED_GEMINI_DEFAULT_TIER.helium}`
+  }
   const resolved = resolveModelWithTier(routeModel)
   if (resolved.actualModel.startsWith('gemini-3.7-flash')) {
     return 'gemini-3-flash'
   }
   return resolved.actualModel
+}
+
+function isOrchestratorModel(model: string): boolean {
+  return model === ANTIGRAVITY_ORCHESTRATOR_MODEL_ID
+    || model === ANTIGRAVITY_ORCHESTRATOR_NEON_MODEL_ID
+    || model === 'gemini-pro-orchestrator'
+    || model === 'gemini-pro-orchestrator-neon'
 }
 
 function requestSessionKey(options: GenerateOptions): string {

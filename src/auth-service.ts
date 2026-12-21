@@ -488,7 +488,6 @@ export class AntigravityAuthService implements BootstrapStatusService {
       await this.gates.recordGate0(subject, 'passed')
       await this.gates.recordLlmFamily(subject, 'gemini', 'passed')
       await this.gates.recordLlmFamily(subject, 'claude', 'passed')
-      await this.gates.recordLlmFamily(subject, 'gpt-oss', 'passed')
       await this.gates.recordCapability(subject, 'search', 'passed')
       await this.gates.recordCapability(subject, 'image', 'passed')
       await this.gates.recordCapability(subject, 'video', 'passed')

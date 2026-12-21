@@ -14,7 +14,7 @@ const credential = (token: string): HostCredential => ({
 })
 
 const liveCatalog = () => new Response(JSON.stringify({
-  models: { 'gemini-3.8-flash-medium': { displayName: 'Gemini live' } },
+  models: { 'gemini-4-neon-high': { displayName: 'Gemini live' } },
 }))
 
 const message = (text: string): Message => ({
@@ -26,7 +26,7 @@ const message = (text: string): Message => ({
 
 const options = (overrides: Partial<GenerateOptions> = {}): GenerateOptions => ({
   provider: ANTIGRAVITY_PROVIDER,
-  model: 'antigravity-gemini-3.8-flash',
+  model: 'antigravity-gemini-4-neon',
   messages: [message('hello')],
   ...overrides,
 })
@@ -121,7 +121,7 @@ describe('Antigravity LLM adapter', () => {
     expect(tools).toHaveLength(258)
   })
 
-  it('drains the Gemini 3.8 stream after a terminal event instead of cancelling the live body early', async () => {
+  it('drains the Gemini stream after a terminal event instead of cancelling the live body early', async () => {
     const encoder = new TextEncoder()
     let cancelled = false
     let tailDelivered = false
@@ -145,7 +145,7 @@ describe('Antigravity LLM adapter', () => {
       transport: { request: vi.fn(async () => new Response(body)) },
     })
 
-    const chunks = await collect(adapter.stream(options({ model: 'antigravity-gemini-3.8-flash' })))
+    const chunks = await collect(adapter.stream(options({ model: 'antigravity-gemini-4-neon' })))
 
     expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
     expect(tailDelivered).toBe(true)
@@ -154,7 +154,7 @@ describe('Antigravity LLM adapter', () => {
 
   it.each([
     {
-      family: 'Gemini', model: 'antigravity-gemini-3.8-flash', wireModel: 'gemini-3.8-flash-medium', errorCode: 'SAFETY',
+      family: 'Gemini', model: 'antigravity-gemini-4-neon', wireModel: 'gemini-4-neon-high', errorCode: 'SAFETY',
       event: '{"response":{"parts":[{"text":"gemini-reason","thought":true},{"text":"gemini-answer"},{"functionCall":{"id":"gemini-call","name":"gemini_lookup","args":{"q":"g"}}}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3},"finishReason":"STOP"}}',
     },
     {
@@ -162,8 +162,8 @@ describe('Antigravity LLM adapter', () => {
       event: '{"response":{"parts":[{"text":"claude-reason","thinking":true},{"text":"claude-answer"},{"function_call":{"id":"claude-call","name":"claude_lookup","args":{"q":"c"}}}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3},"finishReason":"STOP"}}',
     },
     {
-      family: 'GPT-OSS', model: 'antigravity-gpt-oss-120b-medium', wireModel: 'gpt-oss-120b-medium', errorCode: 'INVALID_ARGUMENT',
-      event: '{"response":{"parts":[{"text":"gpt-reason","reasoning":true},{"text":"gpt-answer"},{"functionCall":{"id":"gpt-call","name":"gpt_lookup","args":{"q":"o"}}}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3},"finishReason":"STOP"}}',
+      family: 'Helium', model: 'antigravity-gemini-helium', wireModel: 'gemini-helium-high', errorCode: 'INVALID_ARGUMENT',
+      event: '{"response":{"parts":[{"text":"helium-reason","reasoning":true},{"text":"helium-answer"},{"functionCall":{"id":"helium-call","name":"helium_lookup","args":{"q":"o"}}}],"usageMetadata":{"promptTokenCount":2,"candidatesTokenCount":3},"finishReason":"STOP"}}',
     },
   ])('keeps $family text, reasoning, tool, usage, finish, and error fixtures independent', async fixture => {
     const request = vi.fn(async (input: PrivateTransportRequest) => {
@@ -191,7 +191,7 @@ describe('Antigravity LLM adapter', () => {
     })
   })
 
-  it('preserves the complete DSH system prompt and tool declaration for Claude Opus', async () => {
+  it('preserves the complete DSH system prompt and tool declaration for Claude Opus without tool hardening', async () => {
     const tail = '[ISSUE-20-TOOL-INSTRUCTIONS-END]'
     const system = `[INITIAL]\n${'x'.repeat(66_000)}\n[CONTEXT]\n${tail}`
     const request = vi.fn(async (input: PrivateTransportRequest) => {
@@ -206,10 +206,12 @@ describe('Antigravity LLM adapter', () => {
       expect(payload.model).toBe('claude-opus-5-5-low')
       expect(payload.request.systemInstruction?.parts?.[0]?.text).toBe(system)
       expect(payload.request.systemInstruction?.parts?.some(part => part.text?.includes(tail) === true)).toBe(true)
-      expect(payload.request.systemInstruction?.parts?.some(part => part.text?.includes('CRITICAL TOOL USAGE INSTRUCTIONS') === true)).toBe(true)
-      expect(payload.request.systemInstruction?.parts?.at(-1)?.text).toContain('Interleaved thinking is enabled')
+      expect(payload.request.systemInstruction?.parts).toHaveLength(1)
+      expect(payload.request.systemInstruction?.parts?.some(part => part.text?.includes('CRITICAL TOOL USAGE INSTRUCTIONS') === true)).toBe(false)
+      expect(payload.request.systemInstruction?.parts?.some(part => part.text?.includes('Interleaved thinking is enabled') === true)).toBe(false)
       const declaration = payload.request.tools?.[0]?.functionDeclarations?.find(item => item.name === 'lookup')
-      expect(declaration?.description).toContain('STRICT PARAMETERS: query (string, REQUIRED)')
+      expect(declaration?.description).toBe('Lookup')
+      expect(declaration?.description).not.toContain('STRICT PARAMETERS')
       expect(payload.request.toolConfig?.functionCallingConfig?.mode).toBe('VALIDATED')
       return new Response('data: {"response":{"parts":[{"function_call":{"id":"call-1","name":"lookup","args":{"query":"x"}}}],"finishReason":"FUNCTION_CALL"}}\n\n')
     })
@@ -336,7 +338,7 @@ describe('Antigravity LLM adapter', () => {
 
   it('repairs a truncated historical tool-call argument object and replays it', async () => {
     const toolCallId = 'call_repairable'
-    const model = 'antigravity-gemini-3.8-flash'
+    const model = 'antigravity-gemini-4-neon'
     const assistant = {
       id: 'assistant-repairable',
       role: 'assistant',
@@ -370,7 +372,7 @@ describe('Antigravity LLM adapter', () => {
 
   it('drops an unrepairable historical tool-call fragment instead of locking the session', async () => {
     const toolCallId = 'call_truncated'
-    const model = 'antigravity-gemini-3.8-flash'
+    const model = 'antigravity-gemini-4-neon'
     const assistant = {
       id: 'assistant-truncated',
       role: 'assistant',
@@ -679,7 +681,7 @@ describe('Antigravity LLM adapter', () => {
     expect(chunks.some(chunk => chunk.type === 'text-delta' && chunk.text === 'ok')).toBe(true)
   })
 
-  it('exposes newly supported Gemini 3.8 while filtering absent legacy models through the public catalog', async () => {
+  it('exposes newly supported Gemini Helium while filtering absent legacy models through the public catalog', async () => {
     const ctx = new Context()
     try {
       const runtime = new LlmRuntime(ctx)
@@ -688,20 +690,20 @@ describe('Antigravity LLM adapter', () => {
         transport: {
           request: vi.fn(async () => new Response(JSON.stringify({
             models: {
-              'gemini-3.8-flash-tiered': { displayName: 'Gemini 3.8 Flash' },
+              'gemini-helium-high': { displayName: 'Gemini Helium' },
             },
           }))),
         },
       }))
 
       await expect(runtime.listModels(ANTIGRAVITY_PROVIDER).then(models => models.map(model => model.id)))
-        .resolves.toEqual(['antigravity-gemini-3.8-flash'])
+        .resolves.toEqual(['antigravity-gemini-helium'])
     } finally {
       await ctx.fiber.dispose()
     }
   })
 
-  it('uses Gemini 3.8 native medium as the public runtime default', async () => {
+  it('uses Gemini Helium High as the public runtime default with its documented limits', async () => {
     const request = vi.fn(async (_input: PrivateTransportRequest) => new Response(
       'data: {"response":{"parts":[{"text":"ok"}],"finishReason":"STOP"}}\n\n',
     ))
@@ -710,28 +712,28 @@ describe('Antigravity LLM adapter', () => {
       transport: { request },
     })
 
-    const resolved = await adapter.resolveModel(ANTIGRAVITY_PROVIDER, 'antigravity-gemini-3.8-flash')
-    expect(resolved.reasoning?.defaultEffort).toBe('medium')
+    const model = 'antigravity-gemini-helium'
+    const resolved = await adapter.resolveModel(ANTIGRAVITY_PROVIDER, model)
+    expect(resolved.reasoning?.defaultEffort).toBe('high')
+    expect(resolved.reasoning?.efforts?.map(effort => String(effort.id))).toEqual(['low', 'medium', 'high', 'xhigh'])
+    expect(resolved.context).toEqual({ contextWindow: 524_288 })
+    expect(resolved.defaultMaxTokens).toBe(262_144)
 
-    await collectThroughRuntime(adapter, options({ model: 'antigravity-gemini-3.8-flash' }))
+    await collectThroughRuntime(adapter, options({ model }))
     const body = JSON.parse(String(request.mock.calls[0]?.[0].body))
     expect(body).toMatchObject({
-      model: 'gemini-3.8-flash-medium',
+      model: 'gemini-helium-high',
       userAgent: 'antigravity',
       requestType: 'agent',
       request: {
-        labels: { model_enum: 'MODEL_PLACEHOLDER_M319' },
-        generationConfig: {
-          maxOutputTokens: 65536,
-          thinkingConfig: { includeThoughts: true, thinkingBudget: 4000 },
-        },
+        generationConfig: { maxOutputTokens: 262_144 },
       },
     })
-    expect(body.request.generationConfig.thinkingConfig).not.toHaveProperty('thinkingLevel')
+    expect(body.request.generationConfig).not.toHaveProperty('thinkingConfig')
     expect(Object.keys(body)).toEqual(['project', 'requestId', 'request', 'model', 'userAgent', 'requestType'])
   })
 
-  it('maps an explicit Gemini 3.8 High effort to the captured High wire route', async () => {
+  it('maps an explicit Gemini Helium XHigh effort to its wire route', async () => {
     const request = vi.fn(async (_input: PrivateTransportRequest) => new Response(
       'data: {"response":{"parts":[{"text":"ok"}],"finishReason":"STOP"}}\n\n',
     ))
@@ -741,30 +743,26 @@ describe('Antigravity LLM adapter', () => {
     })
 
     await collectThroughRuntime(adapter, options({
-      model: 'antigravity-gemini-3.8-flash',
-      reasoningEffort: ReasoningEffortId('high'),
+      model: 'antigravity-gemini-helium',
+      reasoningEffort: ReasoningEffortId('xhigh'),
     }))
     const body = JSON.parse(String(request.mock.calls[0]?.[0].body))
     expect(body).toMatchObject({
-      model: 'gemini-3.8-flash-high',
+      model: 'gemini-helium-xhigh',
       userAgent: 'antigravity',
       requestType: 'agent',
       request: {
-        labels: { model_enum: 'MODEL_PLACEHOLDER_M318' },
-        generationConfig: {
-          maxOutputTokens: 65536,
-          thinkingConfig: { includeThoughts: true, thinkingBudget: -1 },
-        },
+        generationConfig: { maxOutputTokens: 262_144 },
       },
     })
-    expect(body.request.generationConfig.thinkingConfig).not.toHaveProperty('thinkingLevel')
+    expect(body.request.generationConfig).not.toHaveProperty('thinkingConfig')
   })
 
   it('intersects the pinned snapshot with the authenticated live model catalog', async () => {
     const transport = {
       request: vi.fn(async (_input: PrivateTransportRequest) => new Response(JSON.stringify({
         models: {
-          'gemini-3.8-flash-medium': { displayName: 'Gemini live' },
+          'gemini-4-neon-high': { displayName: 'Gemini live' },
           'provider-unknown-model': { displayName: 'Unknown' },
         },
       }))),
@@ -773,7 +771,7 @@ describe('Antigravity LLM adapter', () => {
 
     const models = await adapter.listModels(ANTIGRAVITY_PROVIDER)
 
-    expect(models.map(model => model.id)).toEqual(['antigravity-gemini-3.8-flash'])
+    expect(models.map(model => model.id)).toEqual(['antigravity-gemini-4-neon'])
     expect(transport.request).toHaveBeenCalledOnce()
     expect(transport.request.mock.calls[0]?.[0]).toMatchObject({
       url: ANTIGRAVITY_AVAILABLE_MODELS_ENDPOINT,
@@ -790,7 +788,7 @@ describe('Antigravity LLM adapter', () => {
     expect(live.catalogSnapshot()).toMatchObject({ state: 'snapshot' })
     const liveView = await live.modelCatalog()
     expect(liveView.state).toBe('live-available')
-    expect(liveView.models.find(model => model.id === 'antigravity-gemini-3.8-flash')?.state).toBe('live-available')
+    expect(liveView.models.find(model => model.id === 'antigravity-gemini-4-neon')?.state).toBe('live-available')
     expect(liveView.models.some(model => model.state === 'unavailable')).toBe(true)
 
     const rateLimited = new AntigravityAdapter({
@@ -810,9 +808,9 @@ describe('Antigravity LLM adapter', () => {
     const transport = { request: vi.fn(async () => new Response(JSON.stringify({ models: {} }))) }
     const adapter = new AntigravityAdapter({ auth: { credential: vi.fn(async () => credential('access')) }, transport })
 
-    await expect(adapter.resolveModel(ANTIGRAVITY_PROVIDER, 'antigravity-gemini-3.8-flash')).resolves.toMatchObject({
+    await expect(adapter.resolveModel(ANTIGRAVITY_PROVIDER, 'antigravity-gemini-4-neon')).resolves.toMatchObject({
       provider: ANTIGRAVITY_PROVIDER,
-      id: 'antigravity-gemini-3.8-flash',
+      id: 'antigravity-gemini-4-neon',
     })
     expect(transport.request).not.toHaveBeenCalled()
   })
@@ -842,7 +840,7 @@ describe('Antigravity LLM adapter', () => {
       transport: { request: rateRequest },
     })
     const rateSnapshot = rateLimited.catalogSnapshot().models.map(model => model.id)
-    expect(rateSnapshot).toContain('antigravity-gemini-3.8-flash')
+    expect(rateSnapshot).toContain('antigravity-gemini-4-neon')
     await expect(rateLimited.listModels(ANTIGRAVITY_PROVIDER).then(models => models.map(model => model.id)))
       .resolves.toEqual(rateSnapshot)
     await expect(rateLimited.listModels(ANTIGRAVITY_PROVIDER)).resolves.toHaveLength(rateSnapshot.length)
@@ -980,7 +978,7 @@ describe('Antigravity LLM adapter', () => {
       {
         id: 'assistant-1',
         role: 'assistant',
-        source: { kind: 'model', provider: ANTIGRAVITY_PROVIDER, model: 'antigravity-gemini-3.8-flash' },
+        source: { kind: 'model', provider: ANTIGRAVITY_PROVIDER, model: 'antigravity-gemini-4-neon' },
         content: [{ type: 'tool-call', id: toolCallId, name: 'lookup_weather', arguments: '{"city":"Paris"}' }],
       } as unknown as Message,
       {
@@ -1047,7 +1045,7 @@ describe('Antigravity LLM adapter', () => {
       auth: { credential: vi.fn(async () => credential('access-secret')) },
       transport: { request },
     })
-    const chunks = await collect(adapter.stream(options({ model: 'antigravity-gemini-3.8-flash' })))
+    const chunks = await collect(adapter.stream(options({ model: 'antigravity-gemini-4-neon' })))
 
     expect(chunks.some(chunk => chunk.type === 'block-start' && chunk.blockType === 'text')).toBe(false)
     const reasoningEnd = chunks.find(chunk => chunk.type === 'block-end' && 'block' in chunk && chunk.block.type === 'reasoning')
@@ -1069,10 +1067,6 @@ describe('Gemini 4 family', () => {
       transport: { request: vi.fn(async () => new Response('data: [DONE]' + String.fromCharCode(10, 10))) },
     })
 
-    const argon = await adapter.resolveModel(ANTIGRAVITY_PROVIDER, 'antigravity-gemini-4-argon')
-    expect(argon.reasoning?.defaultEffort).toBe('medium')
-    expect(argon.reasoning?.efforts?.map(effort => String(effort.id))).toEqual(['low', 'medium', 'high'])
-
     const carbon = await adapter.resolveModel(ANTIGRAVITY_PROVIDER, 'antigravity-gemini-4-carbon')
     expect(carbon.reasoning?.defaultEffort).toBe('medium')
     expect(carbon.reasoning?.efforts?.map(effort => String(effort.id))).toEqual(['low', 'medium', 'high'])
@@ -1085,18 +1079,31 @@ describe('Gemini 4 family', () => {
     const neon = await adapter.resolveModel(ANTIGRAVITY_PROVIDER, 'antigravity-gemini-4-neon')
     expect(neon.reasoning?.defaultEffort).toBe('high')
     expect(neon.reasoning?.efforts?.map(effort => String(effort.id))).toEqual(['low', 'medium', 'high', 'xhigh'])
+
+    const helium = await adapter.resolveModel(ANTIGRAVITY_PROVIDER, 'antigravity-gemini-helium')
+    expect(helium.reasoning?.defaultEffort).toBe('high')
+    expect(helium.reasoning?.efforts?.map(effort => String(effort.id))).toEqual(['low', 'medium', 'high', 'xhigh'])
   })
 
-  it('routes Argon to its medium wire route with the 65536 ceiling', async () => {
+  it('routes Helium to its High default with the 262144 ceiling and accepts xhigh', async () => {
     const request = vi.fn(async (_input: PrivateTransportRequest) => okStream())
     const adapter = new AntigravityAdapter({
       auth: { credential: vi.fn(async () => credential('access')) },
       transport: { request },
     })
-    await collectThroughRuntime(adapter, options({ model: 'antigravity-gemini-4-argon' }))
+    await collectThroughRuntime(adapter, options({ model: 'antigravity-gemini-helium' }))
     const body = requestOf(request)
-    expect(body).toMatchObject({ model: 'gemini-4-argon-medium', request: { generationConfig: { maxOutputTokens: 65536 } } })
+    expect(body).toMatchObject({ model: 'gemini-helium-high', request: { generationConfig: { maxOutputTokens: 262144 } } })
     expect(body.request.generationConfig).not.toHaveProperty('thinkingConfig')
+
+    request.mockClear()
+    await collectThroughRuntime(adapter, options({
+      model: 'antigravity-gemini-helium',
+      reasoningEffort: ReasoningEffortId('xhigh'),
+    }))
+    const xhighBody = requestOf(request)
+    expect(xhighBody.model).toBe('gemini-helium-xhigh')
+    expect(xhighBody.request.generationConfig).not.toHaveProperty('thinkingConfig')
   })
 
   it('routes Carbon to its medium wire route with the 262144 ceiling', async () => {
@@ -1158,7 +1165,7 @@ describe('Gemini 4 family', () => {
     }
   })
 
-  it('exposes every Gemini 4 family through the live catalog intersection', async () => {
+  it('exposes every tiered Gemini family and both Orchestrator routes through the live catalog intersection', async () => {
     const ctx = new Context()
     try {
       const runtime = new LlmRuntime(ctx)
@@ -1167,23 +1174,52 @@ describe('Gemini 4 family', () => {
         transport: {
           request: vi.fn(async () => new Response(JSON.stringify({
             models: {
-              'gemini-4-argon-tiered': { displayName: 'Gemini 4 Argon' },
               'gemini-4-carbon-tiered': { displayName: 'Gemini 4 Carbon' },
               'gemini-4-hydrogen-tiered': { displayName: 'Gemini 4 Hydrogen' },
               'gemini-4-neon-tiered': { displayName: 'Gemini 4 Neon' },
+              'gemini-helium-tiered-high': { displayName: 'Gemini Helium' },
+              'gemini-pro-orchestrator': { displayName: 'Orchestrator (Carbon)' },
+              'gemini-pro-orchestrator-neon': { displayName: 'Orchestrator (Neon)' },
             },
           }))),
         },
       }))
       const ids = await runtime.listModels(ANTIGRAVITY_PROVIDER).then(models => models.map(model => model.id))
       expect(ids).toEqual(expect.arrayContaining([
-        'antigravity-gemini-4-argon',
         'antigravity-gemini-4-carbon',
         'antigravity-gemini-4-hydrogen',
         'antigravity-gemini-4-neon',
+        'antigravity-gemini-helium',
+        'antigravity-gemini-pro-orchestrator',
+        'antigravity-gemini-pro-orchestrator-neon',
       ]))
+      expect(ids).not.toContain('antigravity-gemini-4-argon')
     } finally {
       await ctx.fiber.dispose()
+    }
+  })
+
+  it('exposes both Orchestrator routes without selectable efforts and routes them unchanged', async () => {
+    const request = vi.fn(async (_input: PrivateTransportRequest) => okStream())
+    const adapter = new AntigravityAdapter({
+      auth: { credential: vi.fn(async () => credential('access')) },
+      transport: { request },
+    })
+    const routes = [
+      ['antigravity-gemini-pro-orchestrator', 'gemini-pro-orchestrator'],
+      ['antigravity-gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-neon'],
+    ] as const
+    for (const [model, wire] of routes) {
+      const info = await adapter.resolveModel(ANTIGRAVITY_PROVIDER, model)
+      expect(info.reasoning).toBeUndefined()
+      expect(info.context).toEqual({ contextWindow: 1_048_576 })
+      expect(info.defaultMaxTokens).toBe(262_144)
+      request.mockClear()
+      await collectThroughRuntime(adapter, options({ model }))
+      const body = requestOf(request)
+      expect(body.model).toBe(wire)
+      expect(body.request.generationConfig).toMatchObject({ maxOutputTokens: 262144 })
+      expect(body.request.generationConfig).not.toHaveProperty('thinkingConfig')
     }
   })
 })

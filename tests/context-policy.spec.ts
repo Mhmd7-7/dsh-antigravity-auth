@@ -4,7 +4,7 @@
  * bounded 429 → compaction recovery classification.
  */
 import { describe, expect, it, vi } from 'vitest'
-import { getPublicModelDefinitions } from '@cortexkit/antigravity-auth-core'
+import { getAntigravityModelDefinitions } from '../src/model-definitions.ts'
 import BasicCompactionEngine, {
   type BasicCompactionConfig,
   type ModelCompactPolicyConfig,
@@ -57,7 +57,7 @@ function fixture(status: number, body: string, headers?: HeadersInit) {
 
 describe('Antigravity model-specific compaction policy', () => {
   it('covers every large-context text model and leaves smaller/image models to DSH', () => {
-    const definitions = getPublicModelDefinitions()
+    const definitions = getAntigravityModelDefinitions()
     const largeText = Object.values(definitions)
       .filter(definition => !definition.modalities.output.includes('image'))
       .filter(definition => definition.limit.context >= 512_000)
@@ -68,48 +68,62 @@ describe('Antigravity model-specific compaction policy', () => {
     expect(policies.map(policy => policy.model)).toEqual(largeText)
     expect(largeText).toContain('antigravity-gemini-4-neon')
     expect(largeText).toContain('antigravity-gemini-4-hydrogen')
-    expect(largeText).toContain('antigravity-gemini-4-argon')
     expect(largeText).toContain('antigravity-gemini-4-carbon')
+    expect(largeText).toContain('antigravity-gemini-helium')
+    expect(largeText).toContain('antigravity-gemini-pro-orchestrator')
 
     for (const policy of policies) {
       expect(policy.contextWindow).toBe(definitions[policy.model]?.limit.context)
       expect(policy.outputReservation).toBe(definitions[policy.model]?.limit.output)
-      expect(policy.thresholdTokens).toBe(ANTIGRAVITY_COMPACTION_TARGET_TOKENS)
-      expect(policy.thresholdTokens).toBe(Math.floor(policy.contextWindow * policy.thresholdRatio))
+      expect(policy.thresholdTokens).toBe(Math.floor(Math.min(
+        policy.contextWindow * policy.thresholdRatio,
+        policy.contextWindow - policy.outputReservation - 65_536,
+      )))
+      expect(policy.thresholdTokens).toBeLessThanOrEqual(ANTIGRAVITY_COMPACTION_TARGET_TOKENS)
       expect(policy.retainTokens).toBe(ANTIGRAVITY_COMPACTION_RETAIN_TOKENS)
       expect(policy.retainTokens).toBeLessThan(policy.thresholdTokens)
     }
 
-    // The advertised 1M window would let DSH's default 0.8/65,536 policy fire
-    // far too late for Neon's 262,144-token output reservation.
+    // Neon follows Google's documented 512K window (core 3.2.6). DSH's own
+    // `contextWindow - output - headroom` term caps its default trigger at
+    // 196,608, below our 230K ratio trigger.
     expect(antigravityCompactionPolicy('antigravity-gemini-4-neon')).toMatchObject({
-      contextWindow: 1_048_576,
+      contextWindow: 524_288,
       outputReservation: 262_144,
-      dshDefaultThresholdTokens: 720_896,
-      thresholdTokens: 230_000,
+      dshDefaultThresholdTokens: 196_608,
+      thresholdTokens: 196_608,
       retainTokens: 40_000,
     })
-    // Argon/Carbon/Hydrogen output caps differ from Neon; default thresholds
-    // must be derived per model, not copied from Neon.
-    expect(antigravityCompactionPolicy('antigravity-gemini-4-argon')?.dshDefaultThresholdTokens).toBe(838_860)
+    // Helium follows the same 512K product window, while Hydrogen/Carbon keep
+    // the 1M window; default thresholds are derived per model, not copied.
+    expect(antigravityCompactionPolicy('antigravity-gemini-helium')).toMatchObject({
+      contextWindow: 524_288,
+      outputReservation: 262_144,
+      dshDefaultThresholdTokens: 196_608,
+      thresholdTokens: 196_608,
+    })
+    expect(antigravityCompactionPolicy('antigravity-gemini-4-hydrogen')?.dshDefaultThresholdTokens).toBe(720_896)
+    expect(antigravityCompactionPolicy('antigravity-gemini-4-hydrogen')?.thresholdTokens).toBe(230_000)
+    expect(antigravityCompactionPolicy('antigravity-gemini-pro-orchestrator')?.thresholdTokens).toBe(230_000)
+    expect(antigravityCompactionPolicy('antigravity-claude-opus-5-5')?.thresholdTokens).toBe(230_000)
     expect(antigravityCompactionPolicy('antigravity-claude-sonnet-5-5')?.dshDefaultThresholdTokens).toBe(800_000)
 
-    // GPT-OSS has its own 131,072-token window: a 230K budget would exceed it.
-    expect(antigravityCompactionPolicy('antigravity-gpt-oss-120b-medium')).toBeUndefined()
+    // Retired routes and the image model are not in the text catalog.
+    expect(antigravityCompactionPolicy('antigravity-gemini-4-argon')).toBeUndefined()
     expect(antigravityCompactionPolicy('antigravity-gemini-3.1-flash-image')).toBeUndefined()
     expect(antigravityCompactionPolicy('not-a-model')).toBeUndefined()
   })
 
   it('emits DSH modelPolicies for both owned provider aliases with per-model ratios', () => {
     const entries = antigravityCompactionModelPolicies()
-    expect(entries).toHaveLength(14)
-    expect(entries.filter(entry => entry.provider === 'google-antigravity')).toHaveLength(7)
-    expect(entries.filter(entry => entry.provider === 'google')).toHaveLength(7)
-    expect(new Set(entries.map(entry => `${entry.provider}/${entry.model}`)).size).toBe(14)
+    expect(entries).toHaveLength(16)
+    expect(entries.filter(entry => entry.provider === 'google-antigravity')).toHaveLength(8)
+    expect(entries.filter(entry => entry.provider === 'google')).toHaveLength(8)
+    expect(new Set(entries.map(entry => `${entry.provider}/${entry.model}`)).size).toBe(16)
 
     const neon = entries.find(entry => entry.provider === 'google-antigravity' && entry.model === 'antigravity-gemini-4-neon')
     const claude = entries.find(entry => entry.provider === 'google-antigravity' && entry.model === 'antigravity-claude-opus-5-5')
-    expect(neon?.thresholdRatio).toBeCloseTo(230_000 / 1_048_576, 15)
+    expect(neon?.thresholdRatio).toBeCloseTo(230_000 / 524_288, 15)
     expect(claude?.thresholdRatio).toBeCloseTo(0.23, 15)
     expect(neon?.thresholdRatio).not.toBe(claude?.thresholdRatio)
     for (const entry of entries) {
@@ -123,7 +137,7 @@ describe('Antigravity model-specific compaction policy', () => {
     const asDshConfig: readonly ModelCompactPolicyConfig[] = entries
     const config: BasicCompactionConfig = { modelPolicies: [...asDshConfig] }
     const checked = BasicCompactionEngine.Config(config)
-    expect(checked.modelPolicies).toHaveLength(14)
+    expect(checked.modelPolicies).toHaveLength(16)
   })
 })
 
@@ -154,7 +168,7 @@ describe('Antigravity prompt token estimate', () => {
     expect(totalPromptSide).toBeGreaterThan(ANTIGRAVITY_COMPACTION_TARGET_TOKENS)
     // It crossed our 230K trigger, but not DSH's old 720,896 trigger — so the
     // old policy would never have compacted before the provider refused it.
-    expect(totalPromptSide).toBeLessThan(antigravityCompactionPolicy('antigravity-gemini-4-neon')!.dshDefaultThresholdTokens)
+    expect(totalPromptSide).toBeLessThan(antigravityCompactionPolicy('antigravity-gemini-4-hydrogen')!.dshDefaultThresholdTokens)
 
     const cachedText = message('x'.repeat(433_792 * 4))
     expect(estimateAntigravityInputTokens({ messages: [cachedText] })).toBeGreaterThan(ANTIGRAVITY_COMPACTION_TARGET_TOKENS)
@@ -170,14 +184,21 @@ describe('oversized Antigravity 429 classification', () => {
     expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-neon', large, bare)).toBe(true)
     expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-hydrogen', large, bare)).toBe(true)
     expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-carbon', large, bare)).toBe(true)
-    expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-argon', large, bare)).toBe(true)
+    expect(isOversizedAntigravityRateLimit('antigravity-gemini-helium', large, bare)).toBe(true)
+    expect(isOversizedAntigravityRateLimit('antigravity-gemini-pro-orchestrator', large, bare)).toBe(true)
   })
 
   it('does not trigger below the model threshold, for unknown models, or for small models', () => {
     expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-neon', small, bare)).toBe(false)
-    expect(isOversizedAntigravityRateLimit('antigravity-gpt-oss-120b-medium', large, bare)).toBe(false)
+    expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-argon', large, bare)).toBe(false)
     expect(isOversizedAntigravityRateLimit('not-a-model', large, bare)).toBe(false)
-    expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-neon', { messages: [message('x'.repeat((230_000 - 100) * 4))] }, bare)).toBe(false)
+    // Hydrogen's 1M window keeps the full 230,000-token ratio trigger.
+    expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-hydrogen', { messages: [message('x'.repeat((230_000 - 9) * 4))] }, bare)).toBe(false)
+    expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-hydrogen', { messages: [message('x'.repeat((230_000 - 8) * 4))] }, bare)).toBe(true)
+    // The 512K Neon/Helium window caps the effective trigger at 196,608.
+    expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-neon', { messages: [message('x'.repeat((196_608 - 9) * 4))] }, bare)).toBe(false)
+    expect(isOversizedAntigravityRateLimit('antigravity-gemini-4-neon', { messages: [message('x'.repeat((196_608 - 8) * 4))] }, bare)).toBe(true)
+    expect(isOversizedAntigravityRateLimit('antigravity-gemini-helium', { messages: [message('x'.repeat((196_608 - 8) * 4))] }, bare)).toBe(true)
   })
 
   it('keeps explicit quota, rate-limit and capacity verdicts as RATE_LIMIT', () => {

@@ -16,15 +16,14 @@
  * `429 RESOURCE_EXHAUSTED`.
  *
  * This module turns the observed ceiling into an explicit, model-aware DSH
- * compaction policy. It only targets large-context Antigravity text models:
- * GPT-OSS 120B (131,072 tokens) already gets a low default trigger and must
- * not receive a 230K budget above its own window. The image-output model is
- * not selectable for text turns (`resolveModel` rejects it).
+ * compaction policy. It only targets large-context Antigravity text models
+ * from the plugin's model-definitions overlay (core snapshot plus Gemini
+ * Helium/Orchestrator), never image-output routes.
  */
 
-import { getPublicModelDefinitions } from '@cortexkit/antigravity-auth-core'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import type { RateLimitDiagnostics } from './rate-limit-diagnostics.ts'
+import { getAntigravityModelDefinitions } from './model-definitions.ts'
 
 /** Requested DSH compaction trigger for large-context Antigravity models. */
 export const ANTIGRAVITY_COMPACTION_TARGET_TOKENS = 230_000
@@ -50,7 +49,11 @@ export interface AntigravityCompactionPolicy {
   readonly dshDefaultThresholdTokens: number
   /** Recommended DSH threshold ratio; computed from the model's real context window. */
   readonly thresholdRatio: number
-  /** `floor(contextWindow * thresholdRatio)`, the recommended compaction trigger. */
+  /**
+   * The effective DSH trigger: `floor(min(contextWindow * thresholdRatio,
+   * contextWindow - outputReservation - headroom))`. For the 512K models the
+   * pressure-budget term is lower than the 230K ratio target.
+   */
   readonly thresholdTokens: number
   /** Recent tail kept verbatim by the recommended policy. */
   readonly retainTokens: number
@@ -58,11 +61,11 @@ export interface AntigravityCompactionPolicy {
 
 /**
  * Build the model-specific policy table from the same public definitions the
- * adapter advertises. Large-context text models get ~230K / 40K; smaller
- * models (GPT-OSS 120B) keep DSH's own defaults.
+ * adapter advertises. Large-context text models get ~230K / 40K, capped by
+ * DSH's own `contextWindow - output - headroom` rule for a 512K window.
  */
 export function antigravityCompactionPolicies(): readonly AntigravityCompactionPolicy[] {
-  const definitions = getPublicModelDefinitions()
+  const definitions = getAntigravityModelDefinitions()
   return Object.values(definitions)
     .filter(definition => !definition.modalities.output.includes('image'))
     .filter(definition => definition.limit.context >= MIN_POLICY_CONTEXT_WINDOW)
@@ -71,6 +74,7 @@ export function antigravityCompactionPolicies(): readonly AntigravityCompactionP
       const contextWindow = definition.limit.context
       const outputReservation = definition.limit.output
       const thresholdRatio = ANTIGRAVITY_COMPACTION_TARGET_TOKENS / contextWindow
+      const pressureBudgetTokens = contextWindow - outputReservation - DSH_DEFAULT_HEADROOM_TOKENS
       return {
         model: definition.id,
         contextWindow,
@@ -80,7 +84,7 @@ export function antigravityCompactionPolicies(): readonly AntigravityCompactionP
           contextWindow - outputReservation - DSH_DEFAULT_HEADROOM_TOKENS,
         )),
         thresholdRatio,
-        thresholdTokens: Math.floor(contextWindow * thresholdRatio),
+        thresholdTokens: Math.floor(Math.min(contextWindow * thresholdRatio, pressureBudgetTokens)),
         retainTokens: ANTIGRAVITY_COMPACTION_RETAIN_TOKENS,
       }
     })

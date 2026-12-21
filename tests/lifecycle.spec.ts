@@ -141,7 +141,6 @@ describe('bootstrap lifecycle boundary', () => {
       await gates.recordGate0(subject, 'passed')
       await gates.recordLlmFamily(subject, 'gemini', 'passed')
       await gates.recordLlmFamily(subject, 'claude', 'passed')
-      await gates.recordLlmFamily(subject, 'gpt-oss', 'passed')
 
       let provided: AntigravityAuthService | undefined
       let cleanup: (() => Promise<void>) | undefined

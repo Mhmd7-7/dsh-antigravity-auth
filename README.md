@@ -9,7 +9,7 @@ Use your Antigravity account in [DeepSeek Harness (DSH)](https://github.com/deep
 
 > **Unofficial, experimental, personal use only.** Google does not support third-party Antigravity login tools; your account may be suspended or terminated. Read the [Google FAQ](https://antigravity.google/docs/faq/) and [Additional Terms](https://antigravity.google/terms) before signing in. Private endpoints can change or stop working without notice. Do not rely on this plugin for production workloads.
 
-**Current release:** `0.1.14` (`latest`). See [Releases](https://github.com/suntianc/dsh-antigravity-auth/releases) and [CHANGELOG](CHANGELOG.md) for version history.
+**Current release:** `0.1.15` (fork build; npm `latest` is upstream `0.1.14`). See [Releases](https://github.com/Mhmd7-7/dsh-antigravity-auth/releases) and [CHANGELOG](CHANGELOG.md) for version history.
 
 [Quick start](#quick-start) · [Using the capabilities](#using-the-capabilities) · [Account commands](#account-commands) · [Troubleshooting](#troubleshooting) · [Development](#development)
 
@@ -17,7 +17,7 @@ Use your Antigravity account in [DeepSeek Harness (DSH)](https://github.com/deep
 
 | Capability | DSH entry point |
 | --- | --- |
-| Language models | `google-antigravity` provider in the model selector, with Gemini, Claude, and GPT-OSS routes subject to account availability |
+| Language models | `google-antigravity` provider in the model selector, with Gemini (including Gemini Helium and Orchestrator) and Claude routes subject to account availability |
 | Web search | `antigravity` search provider for the stock `web_search` tool |
 | Image generation and editing | `generate_image`, plus `list_images` for saved session images |
 | Experimental video understanding | `analyze_video` for MP4 files in the active workspace |
@@ -40,7 +40,9 @@ Stop the Host using the target profile, then run:
 
 ```sh
 dsh --version
-dsh plugin --profile web add --save-exact dsh-antigravity-auth@0.1.14
+# Fork build 0.1.15: use the tarball attached to the v0.1.15 GitHub release
+# (npm `latest` is still upstream 0.1.14).
+dsh plugin --profile web add --save-exact ./dsh-antigravity-auth-0.1.15.tgz
 dsh plugin --profile web list
 ```
 
@@ -62,7 +64,7 @@ For terminal login, see [Account commands](#account-commands).
 ## Using the capabilities
 
 - **Models:** choose `google-antigravity` in DSH's model selector. The plugin also registers `google` as an alias when no other provider owns it. Live discovery filters the pinned model catalog; if discovery is temporarily unavailable, the selector may show an advisory snapshot rather than confirmed availability.
-  Version 0.1.13 adds Gemini 4 Neon via core `3.1.10`. When the account's live catalog includes Neon, the picker offers Low, Medium, High (default), and XHigh. Hydrogen offers the same tiers. Argon and Carbon offer Low/Medium/High (default Medium), and Claude Opus/Sonnet 5.5 offer Low/Medium/High (default Low). Argon's weekly quota appears separately. Carbon, Hydrogen, and Neon share the Gemini quota group. Gemini 3.5/3.6/3.7 Flash, Gemini 3.1 Pro and Claude 4.6 routes are retired from the catalog. Select a current model for existing sessions. Neon discovery and request routing were verified offline.
+  Version 0.1.15 runs on `@cortexkit/antigravity-auth-core@3.2.14` and adds **Gemini Helium** (`antigravity-gemini-helium`; live wire routes `gemini-helium-{low,medium,high,xhigh}`). The picker offers Low, Medium, High (default), and XHigh for Helium, Neon and Hydrogen; Carbon offers Low/Medium/High (default Medium); Claude Opus/Sonnet 5.5 offer Low/Medium/High (default Low). **Orchestrator (Carbon)** (`antigravity-gemini-pro-orchestrator`) and **Orchestrator (Neon)** (`antigravity-gemini-pro-orchestrator-neon`) are also selectable and expose no effort. Carbon, Hydrogen, Neon and Helium share the Gemini quota group. Gemini 4 Argon, Gemini 3.8 Flash, GPT-OSS 120B and Claude 4.6 routes were retired by Google; select a current model for existing sessions.
 - **Search:** select `antigravity` in the Host's **Web Search** provider configuration when multiple providers are installed. Enabling the Antigravity card alone does not replace DSH's selected provider. The stock `web_search` tool then returns grounded results with source links. Search defaults to `antigravity-gemini-3.8-flash`; an explicit model override remains supported.
 - **Images:** ask DSH to generate an image, or edit an explicit session image (`image:<id>`) or workspace image. `generate_image` accepts a prompt, up to **5 references**, an optional model, and requests for **1–4 images** (`n`). Partial success can return fewer images with warnings. Images are saved as session attachments and can be found with `list_images`. Dedicated size, aspect-ratio, quality, and transparency parameters are not implemented.
 - **Video:** provide an explicit MP4 path inside the active workspace and a question for `analyze_video`. The default and maximum file limit is **32 MiB**. Remote URLs, paths outside the workspace, and symlinks are rejected. The tool sends the MP4 to the private endpoint; it does not implement local frame sampling. This is an experimental POC, not a guarantee of full video, audio, or timeline understanding.
@@ -103,9 +105,9 @@ On interactive DSH surfaces that support slash commands, `/anti` is an alias for
 
 ### Large-context 429s and DSH compaction
 
-Antigravity compacts its own sessions below the nominal context window advertised by the model catalog (Gemini 4 Neon's product documentation currently says “up to 512K tokens”, while the catalog and DSH report 1,048,576). DSH's default pressure trigger is `min(0.8 × window, window − maxTokens − 65536)`, which is about **720,896 tokens** for Neon — far above the range where Antigravity starts compacting. A prompt that large can come back as a bare `429 RESOURCE_EXHAUSTED` even when the quota display is full and nothing was sent for hours.
+Antigravity compacts its own sessions below the nominal context window advertised by the model catalog (Google's model page gives Gemini 4 Neon and Gemini Helium “up to 512K tokens”; core 3.2.6 changed Neon to that 524,288-token window, and this fork advertises Helium at the same window). DSH's default pressure trigger is `min(0.8 × window, window − maxTokens − 65536)`, which is **196,608 tokens** for a 512K model with the 262,144-token default output reservation. A prompt far above that can come back as a bare `429 RESOURCE_EXHAUSTED` even when the quota display is full and nothing was sent for hours.
 
-`antigravityCompactionModelPolicies()` from this package provides a ready `dsh-compaction-basic` `modelPolicies` array: it computes a 230,000-token trigger per model from that model's advertised window, keeps a 40,000-token verbatim tail, covers both `google-antigravity` and `google` provider routes, and leaves smaller models (GPT-OSS 120B) on DSH's defaults. Install it in the `dsh-compaction-basic` row of the `standard` preset (or a preset that mounts it). With that policy, the session compacts at ~230K instead of waiting for ~720K.
+`antigravityCompactionModelPolicies()` from this package provides a ready `dsh-compaction-basic` `modelPolicies` array: it computes a 230,000-token trigger per model from that model's advertised window (capped by DSH's own `window − output − headroom` term), keeps a 40,000-token verbatim tail, and covers both `google-antigravity` and `google` provider routes for every current large-context text model (Gemini Neon, Carbon, Hydrogen, Helium; Orchestrator; Claude Opus/Sonnet 5.5). Install it in the `dsh-compaction-basic` row of the `standard` preset (or a preset that mounts it).
 
 As a safety net, a bare 429 is surfaced as `CONTEXT_WINDOW_EXCEEDED` only when the request is already above that model's threshold and the diagnostics carry no quota, rate-limit, capacity or `Retry-After` hint. DSH's existing overflow handler (default one retry) can then compact and retry; explicit quota/rate verdicts stay `RATE_LIMIT` and are not retried through compaction.
 

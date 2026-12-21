@@ -19,9 +19,9 @@ const credential = (): HostCredential => ({
 const CAPACITY_BODY = JSON.stringify({
   error: {
     code: 503,
-    message: 'No capacity available for model gemini-3.8-flash-high on the server',
+    message: 'No capacity available for model gemini-4-neon-high on the server',
     status: 'UNAVAILABLE',
-    details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'MODEL_CAPACITY_EXHAUSTED', metadata: { model: 'gemini-3.8-flash-high' } }],
+    details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'MODEL_CAPACITY_EXHAUSTED', metadata: { model: 'gemini-4-neon-high' } }],
   },
 })
 
@@ -33,9 +33,9 @@ const CAPACITY_BODY = JSON.stringify({
 const RATE_LIMITED_CAPACITY_BODY = JSON.stringify({
   error: {
     code: 429,
-    message: 'No capacity available for model gemini-3.8-flash-high on the server',
+    message: 'No capacity available for model gemini-4-neon-high on the server',
     status: 'RESOURCE_EXHAUSTED',
-    details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'MODEL_CAPACITY_EXHAUSTED', metadata: { model: 'gemini-3.8-flash-high' } }],
+    details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'MODEL_CAPACITY_EXHAUSTED', metadata: { model: 'gemini-4-neon-high' } }],
   },
 })
 
@@ -48,7 +48,7 @@ const message = (text: string): Message => ({
 
 const options = (): GenerateOptions => ({
   provider: ANTIGRAVITY_PROVIDER,
-  model: 'antigravity-gemini-3.8-flash',
+  model: 'antigravity-gemini-4-neon',
   messages: [message('hello')],
 })
 

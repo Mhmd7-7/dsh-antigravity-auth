@@ -90,7 +90,7 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
       if (llmFamily !== undefined) return { error: 'The LLM family may be supplied only once.' }
       const candidate = argv[index + 1]
       if (candidate === undefined || !LLM_FAMILY_IDS.includes(candidate as LlmFamilyId)) {
-        return { error: 'Select one LLM family: gemini, claude, or gpt-oss.' }
+        return { error: 'Select one LLM family: gemini or claude.' }
       }
       llmFamily = candidate as LlmFamilyId
       index += 1

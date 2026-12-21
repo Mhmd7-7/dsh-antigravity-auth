@@ -29,7 +29,7 @@ const SIGNATURE = 'gemini-issued-thought-signature'
 function options(): GenerateOptions {
   return {
     provider: ANTIGRAVITY_PROVIDER,
-    model: 'antigravity-gemini-3.8-flash',
+    model: 'antigravity-gemini-4-neon',
     messages: [{
       id: 'm1' as never,
       role: 'user',
